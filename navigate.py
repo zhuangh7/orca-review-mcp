@@ -1,6 +1,7 @@
 """Read-only tracked source navigation. One worktree per stdio connection."""
-import sys,os,json,subprocess,re,stat
+import queue,sys,os,json,subprocess,re,stat
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent/'syntax'))
 def git(*args):
     p=subprocess.run(['git','--no-pager','-c','core.fsmonitor=false',*args],capture_output=True,timeout=30)
@@ -61,6 +62,13 @@ def handle(a):
     if a['op']=='read':return source(a['file']).decode('utf-8','replace')
     symbol=a['symbol']
     if a['op']!='symbol' or not re.fullmatch('[a-zA-Z_][a-zA-Z_0-9]{0,159}',symbol):raise ValueError('Select an identifier')
+    reason='未提供位置'
+    if a.get('line') and 'column' in a and 'text' in a:
+        try:
+            from semantic import resolve
+            return resolve(a,root,source,git)
+        except (ImportError,OSError,RuntimeError,queue.Empty,subprocess.SubprocessError) as e:
+            reason='clangd 不可用 · '+type(e).__name__
     hits=git('grep','--no-textconv','-I','-l','-z','-w','-F','-e',symbol,'--','*.c','*.h','*.cpp','*.cc','*.cu','*.cuh','*.hpp','*.cxx','*.xpu','*.inc')
     hits=[p for p in hits if p in paths]
     hits.sort(key=lambda p:(p!=a['file'],-len(os.path.commonpath([a['file'],p])),p))
@@ -69,7 +77,7 @@ def handle(a):
         try:rows+=analyze(f,symbol.encode(),a['file'],a.get('line'))
         except (ValueError,OSError,IndexError):skipped+=1
     rows.sort(key=lambda x:('def','decl','out','in').index(x['kind']))
-    return dict(rows=rows[:500],partial=len(hits)>80 or len(rows)>500 or skipped>0,files=len(hits))
+    return dict(engine="syntax",reason=reason,rows=rows[:500],partial=len(hits)>80 or len(rows)>500 or skipped>0,files=len(hits))
 paths=set()
 root=None
 if __name__=='__main__':

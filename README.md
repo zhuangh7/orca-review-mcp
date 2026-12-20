@@ -12,7 +12,7 @@ Open a remote Git diff in a Windows Electron window, navigate the worktree, then
 
 ## Architecture
 
-A local Node relay opens an outbound SSH connection. A Python process on Linux accepts same-UID stdio bridges through a private Unix socket. Each MCP client gets an isolated local server and a window per review. Orca RPC supplies the diff and the conversation fork. A separate read-only SSH worker uses Git and Tree-sitter for navigation.
+A local Node relay opens an outbound SSH connection. A Python process on Linux accepts same-UID stdio bridges through a private Unix socket. Each MCP client gets an isolated local server and a window per review. Orca RPC supplies the diff and the conversation fork. A separate read-only SSH worker uses Git, clangd and Tree-sitter for navigation.
 
 Opening a review does not keep the model in a polling loop. While preparing a fork, the server makes a bounded series of history reads to find a completed assistant response. User questions and review completion trigger messages. The fork uses `review_search`, `review_read` and `review_reply`. Clients without an Orca structured session ID cannot use the automatic fork route.
 
@@ -39,10 +39,10 @@ Run these commands from this project's source directory on Linux as the same use
 ```sh
 mkdir -p "$HOME/.local/share/orca-review"
 chmod 700 "$HOME/.local/share/orca-review"
-cp bridge.py navigate.py requirements.txt test_navigation.py "$HOME/.local/share/orca-review/"
+cp bridge.py navigate.py semantic.py requirements.txt test_navigation.py test_semantic.py "$HOME/.local/share/orca-review/"
 cd "$HOME/.local/share/orca-review"
 python3 -m pip install --target syntax -r requirements.txt
-python3 -B test_navigation.py
+python3 -B -m unittest -v test_navigation test_semantic
 ```
 
 ## Start the relay
@@ -71,13 +71,35 @@ Add the following stdio entry to the **remote** agent's MCP configuration. Repla
 }
 ```
 
+## Semantic navigation with clangd
+
+Install clangd on the remote Linux host, in the same execution environment as the Python worker. This implementation has been exercised with clangd 23.1.0. Put the binary on the worker PATH, set REVIEW_CLANGD in the remote worker environment, or install the complete LLVM distribution under `semantic/current/` alongside `navigate.py` so that `semantic/current/bin/clangd` can find its resource headers.
+
+Provide a compilation database for the exact Git worktree you are browsing. The worker looks for `compile_commands.json` in the worktree root or its `build/` directory. For a trusted CMake project, one option is:
+
+```sh
+cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+```
+
+Include your normal build options, generated headers and dependencies. To keep build files entirely outside the repository, copy your database to the private per-root directory printed by the following command from the remote worker installation:
+
+```sh
+python3 -B -c 'import semantic,sys; from pathlib import Path; print(semantic.database(Path(sys.argv[1]).resolve()))' /absolute/path/to/worktree
+```
+
+Reopen the review after changing build settings. Keep compilation databases private and use only trusted projects. A compilation database contains local paths and may include sensitive flags. clangd processes build inputs and reads headers beyond the tracked file list. Config-file loading and clang-tidy are disabled. The worker does not enable external query drivers. The background index uses two workers and keeps its database and shards outside the worktree.
+
+For live code, the panel sends the file, selected token, line and UTF-16 column. The worker verifies the line before querying definitions, declarations, references, hover and both call hierarchy directions. A macro can show the definition and expansion for the selected configuration. For function pointer fields, the UI separates assignment sites, indirect calls and same-name syntax candidates outside the compile target. Those candidates do not establish runtime targets. No whole-program points-to analysis is performed. Some compiler versions omit outgoing call ranges or provide incomplete results while indexing.
+
+The UI distinguishes an exact compilation database entry from inferred arguments. It flags incomplete results, including diagnostics, external files, the 600-reference cap and background indexing. A header can use inferred flags. If the symbol is in a removed line or historical diff, the viewer uses live syntax candidates without automatic navigation. If clangd is unavailable, the syntax fallback still works. The syntax scanner is bounded to 80 matching files and 500 results; the separate unbuilt pointer scan visits up to 32 files.
+
 ## Limits and trust boundary
 
 - Intended for a single trusted user and trusted repositories. Do not expose the bridge to another user or an untrusted agent. Anyone running as the bridge user is inside the trust boundary. Identifiers and caller metadata are routing aids, not authentication.
 - The relay can access your paired Orca environment. The agent inherits permissions from its client. The read-only review prompt does not sandbox unrelated agent tools. Review questions, code excerpts and context may be sent to the configured model provider.
 - Local JSON transcripts under `review/dist/ReviewThreads` contain source selections and replies. They have no automatic expiry. Do not commit runtime output. Remote Orca history follows the host's own retention policy.
-- Navigation uses the live worktree even for historical diffs. The reader skips binary files, symlinks and files larger than 3 MB. Symbol navigation supports C and C++ syntax, with a cap of 80 matching files and 500 rows. Same-name symbols, macros, overloads and indirect calls may be ambiguous or missing. The UI flags partial results.
-- The automated tests use a synthetic Git repository. The generic build requires your own paired Orca deployment for full integration testing. No accounts, example private repositories, credentials or executables are included.
+- Navigation uses the live worktree even for historical diffs. The reader skips binary files, symlinks and files larger than 3 MB. C/C++ navigation uses clangd where available and falls back to syntax matches. Same-name symbols, macros, overloads and indirect calls may be ambiguous or missing. The UI flags partial results.
+- The automated tests use synthetic Git repositories. The clangd cases are skipped if the executable is unavailable. The generic build requires your own paired Orca deployment for full integration testing. No accounts, example private repositories, credentials or executables are included.
 
 ## License
 

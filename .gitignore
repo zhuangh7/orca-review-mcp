@@ -13,3 +13,5 @@ CheckData/
 ReviewData/
 Relay/
 node.json
+semantic/
+compile_commands.json

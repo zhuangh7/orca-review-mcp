@@ -27,7 +27,7 @@ import {
   CheckCheck,
   FolderGit2,
 } from "lucide-react";
-import { Explorer, Relations, wordAt } from "./explorer";
+import { Explorer, Relations, pointAt } from "./explorer";
 import { Reader, Tree, Grip } from "./reader";
 import { quote, context } from "./diff";
 const api = window.review,
@@ -169,20 +169,29 @@ function App() {
     } else Miss(true);
     Dest(null);
   }, [destination, items]);
-  async function inspect(symbol, tab = "def") {
-    if (!symbol || !f) return;
+  async function inspect(point, tab = "def") {
+    if (!point || !f) return;
+    const { symbol, line, column, text } = point;
     const id = ++seq.current;
     Left(true);
     M(null);
     Rel({ symbol, tab, id, loading: true });
     try {
-      const result = await api.repo(data.now, { op: "symbol", file: f.path, symbol });
+      const result = await api.repo(data.now, {
+        op: "symbol",
+        file: f.path,
+        symbol,
+        line: rev === "work" || f.plain ? line : 0,
+        column,
+        text,
+      });
       if (id !== seq.current) return;
       Rel({ ...result, symbol, tab, id: id + "r" });
       if (tab === "def") {
-        const first =
-          result.rows.find((r) => r.kind === "def") || result.rows.find((r) => r.kind === "decl");
-        if (first) move(first.file, first.line);
+        const defs = result.rows.filter((r) => r.kind === "def");
+        const candidates = defs.length ? defs : result.rows.filter((r) => r.kind === "decl");
+        if (result.engine === "clangd" && candidates.length === 1)
+          move(candidates[0].file, candidates[0].line);
       }
     } catch (e) {
       if (id === seq.current) Rel({ symbol, tab, id, error: error(e) });
@@ -517,7 +526,7 @@ function App() {
     const key = (e) => {
       if (e.key === "F12") {
         e.preventDefault();
-        inspect(window.getSelection().toString().trim(), e.shiftKey ? "in" : "def");
+        inspect(pointAt(), e.shiftKey ? "in" : "def");
         return;
       }
       if (e.altKey && e.key === "ArrowLeft") {
@@ -549,12 +558,12 @@ function App() {
   });
   const onMenu = (e) => {
     const q = quote(code.current, f),
-      symbol = q?.[0]?.text.trim() || wordAt(e);
+      symbol = q?.length ? pointAt() : pointAt(e);
     e.preventDefault();
     if (q || symbol)
       M({
         q,
-        symbol: /^[a-zA-Z_]\w*$/.test(symbol) ? symbol : null,
+        symbol,
         x: Math.min(e.clientX, innerWidth - 235),
         y: Math.min(e.clientY, innerHeight - 220),
       });
@@ -647,7 +656,7 @@ function App() {
       </header>
       <div
         onClick={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.target.closest(".line code")) inspect(wordAt(e));
+          if ((e.ctrlKey || e.metaKey) && e.target.closest(".line code")) inspect(pointAt(e));
         }}
         className="layout"
         onScrollCapture={() => M(null)}

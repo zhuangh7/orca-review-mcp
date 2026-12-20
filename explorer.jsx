@@ -110,14 +110,26 @@ export function Explorer({ items, active, query, jump, seen }) {
   );
 }
 export function Relations({ result, move, close, back }) {
-  const [tab, T] = useState(result.tab);
   const rows = result.rows || [],
-    tabs = [
-      ["def", "定义"],
-      ["decl", "声明"],
-      ["in", "调用者"],
-      ["out", "调用了"],
-    ];
+    semantic = result.engine === "clangd";
+  const options = [
+    ["def", "定义"],
+    ["decl", "声明"],
+    ["in", "调用者"],
+    ["out", "调用了"],
+    ["ref", "引用"],
+    ["bind", "绑定点"],
+    ["indirect", "间接调用"],
+    ["possible", "未编译候选"],
+  ];
+  const tabs = options.filter(
+    ([key]) => rows.some((x) => x.kind === key) || ["def", "decl", "in", "out"].includes(key),
+  );
+  const fallback =
+    result.tab === "in" ? ["indirect", "ref", "out", "def"] : ["decl", "bind", "ref"];
+  const [tab, T] = useState(
+    [result.tab, ...fallback].find((k) => rows.some((x) => x.kind === k)) || result.tab,
+  );
   const matches = rows.filter((x) => x.kind === tab);
   return (
     <div className="relations">
@@ -138,13 +150,37 @@ export function Relations({ result, move, close, back }) {
           </button>
         ))}
       </div>
-      <small>
+      <div className="semantic">
         {result.loading
           ? "正在解析远端代码…"
-          : result.error || "当前工作树 · C/C++ 语法候选" + (result.partial ? " · 结果不完整" : "")}
-      </small>
+          : result.error ||
+            (semantic ? (
+              <>
+                <b title={result.version}>clangd · {result.category}</b>　
+                {result.compiled ? "编译数据库" : "推断编译参数"}
+                {result.indexing ? " · 索引中" : ""}
+                {result.diagnostics ? " · " + result.diagnostics + " 项诊断" : ""}
+                {result.partial ? " · 结果不完整" : ""}
+              </>
+            ) : (
+              "语法候选 · " + result.reason
+            ))}
+      </div>
+      {result.hover && (
+        <details open={result.category === "宏"}>
+          <summary>类型与展开</summary>
+          <pre>{result.hover}</pre>
+        </details>
+      )}
+      {result.category === "函数指针" && (
+        <div className="semantic">
+          {tab === "possible"
+            ? "未纳入当前编译目标，仅按语法匹配同名字段。"
+            : "绑定点表示赋值位置。实际调用目标由运行时决定。"}
+        </div>
+      )}
       {!result.loading && !matches.length && !result.error && (
-        <p>未找到直接匹配，宏或间接调用可能无法解析。</p>
+        <p>未找到匹配项，间接调用可能无法静态解析。</p>
       )}
       {matches.map((r, i) => (
         <button
@@ -163,17 +199,34 @@ export function Relations({ result, move, close, back }) {
     </div>
   );
 }
-export function wordAt(e) {
-  const el = e.target.closest(".line code");
-  if (!el) return;
-  const pos = document.caretRangeFromPoint(e.clientX, e.clientY);
-  if (!pos || !el.contains(pos.startContainer)) return;
-  const r = document.createRange();
-  r.selectNodeContents(el);
-  r.setEnd(pos.startContainer, pos.startOffset);
-  const i = r.toString().length;
-  return (
-    (el.textContent.slice(0, i).match(/\w*$/)?.[0] || "") +
-    (el.textContent.slice(i).match(/^\w*/)?.[0] || "")
-  );
+export function pointAt(event) {
+  const selection = window.getSelection();
+  let range;
+  if (event) {
+    const el = event.target.closest(".line code");
+    if (!el) return null;
+    range = document.caretRangeFromPoint(event.clientX, event.clientY);
+    if (!range || !el.contains(range.startContainer)) return null;
+  } else {
+    if (!selection?.rangeCount || selection.isCollapsed) return null;
+    range = selection.getRangeAt(0);
+  }
+  const node = range.startContainer;
+  const el = (node.nodeType === 3 ? node.parentElement : node)?.closest(".line code");
+  if (!el) return null;
+  const before = document.createRange();
+  before.selectNodeContents(el);
+  before.setEnd(node, range.startOffset);
+  const text = el.textContent;
+  let pos = before.toString().length;
+  if (!event) pos += selection.toString().match(/^\s*/)[0].length;
+  const prefix = text.slice(0, pos).match(/[a-zA-Z_0-9]*$/)[0];
+  const symbol = prefix + text.slice(pos).match(/^[a-zA-Z_0-9]*/)[0];
+  if (!/^[a-zA-Z_]\w*$/.test(symbol)) return null;
+  return {
+    symbol,
+    line: Number(el.parentNode.dataset.b) || 0,
+    column: pos - prefix.length,
+    text: text.replace(/\r$/, ""),
+  };
 }
