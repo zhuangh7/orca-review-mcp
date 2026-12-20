@@ -1,0 +1,15 @@
+dist/
+__pycache__/
+node_modules/
+runtime.cjs
+*.node
+.env*
+*.log
+*.sock
+syntax/
+*.local.*
+ReviewThreads/
+CheckData/
+ReviewData/
+Relay/
+node.json

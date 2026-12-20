@@ -1,0 +1,84 @@
+# Orca Review MCP
+
+Open a remote Git diff in a Windows Electron window, navigate the worktree, then ask about a selection in a dedicated Orca chat. The desktop UI is in Simplified Chinese. Independent community project built against [Orca](https://github.com/stablyai/orca), with no affiliation implied.
+
+## Workflow
+
+1. In a structured Orca chat on the remote machine, ask the agent to call `review_show` with `revision: "work"` or `"latest"` and finish its turn. The optional `worktree` is the absolute path of a registered Git worktree. Use `review_list` for discovery.
+2. Switch between **变更** and **完整仓库**. The latter lists Git tracked paths and the review changes. Use Ctrl+F to search a file and Ctrl+G to jump to a line. F7 moves between hunks. V marks the file reviewed.
+3. Select an identifier and press F12 for definition candidates or Shift+F12 for incoming calls. Ctrl+click also looks up a definition. The results panel has separate tabs for definitions, declarations, callers and outgoing calls. Alt+Left goes back.
+4. Select code in a changed or unchanged file. Press Ctrl+L or use the context menu to add the selection to chat. Enter sends, Shift+Enter inserts a newline.
+5. End the review to send a short digest and the fork ID to the initiating chat. Use `review_history` in that chat to retrieve earlier discussion, two turns per call.
+
+## Architecture
+
+A local Node relay opens an outbound SSH connection. A Python process on Linux accepts same-UID stdio bridges through a private Unix socket. Each MCP client gets an isolated local server and a window per review. Orca RPC supplies the diff and the conversation fork. A separate read-only SSH worker uses Git and Tree-sitter for navigation.
+
+Opening a review does not keep the model in a polling loop. While preparing a fork, the server makes a bounded series of history reads to find a completed assistant response. User questions and review completion trigger messages. The fork uses `review_search`, `review_read` and `review_reply`. Clients without an Orca structured session ID cannot use the automatic fork route.
+
+## Build on Windows
+
+This is a source distribution. Use a separate checkout of Orca **v1.4.314** and its Node and pnpm toolchain. It uses internal RPC contracts and renderer components from that tag. These commands run in PowerShell.
+
+```powershell
+git clone --depth 1 --branch v1.4.314 https://github.com/stablyai/orca.git orca-build
+Set-Location orca-build
+git clone https://github.com/zhuangh7/orca-review-mcp.git review
+pnpm install --frozen-lockfile
+node review/build.cjs
+node review/mcp-build.cjs
+node review/ui-build.cjs
+```
+
+The build writes to `review/dist/review` and does not replace the Orca application. Use a working Electron 45 executable. The Orca desktop must already be paired with your Linux Orca host. Its saved environment label and the SSH config alias may differ.
+
+## Remote setup
+
+Run these commands from this project's source directory on Linux as the same user as the agent. Use Python 3.11 with pip, and Git on PATH. The SSH login and the remote agent must see the same absolute worktree paths and support Unix sockets.
+
+```sh
+mkdir -p "$HOME/.local/share/orca-review"
+chmod 700 "$HOME/.local/share/orca-review"
+cp bridge.py navigate.py requirements.txt test_navigation.py "$HOME/.local/share/orca-review/"
+cd "$HOME/.local/share/orca-review"
+python3 -m pip install --target syntax -r requirements.txt
+python3 -B test_navigation.py
+```
+
+## Start the relay
+
+Use your own environment name, trusted SSH alias and Electron path. Verify the host key and set up noninteractive SSH first. Run from the Windows build directory.
+
+```powershell
+$env:REVIEW_ENVIRONMENT = "review-host"
+$env:REVIEW_SSH_HOST = "review-host"
+$env:REVIEW_ELECTRON = (Resolve-Path "node_modules/electron/dist/electron.exe").Path
+node review/dist/review/relay.cjs
+```
+
+Leave the relay running. Check `review/dist/Relay/status.json` for the connection state. Stop it with Ctrl+C. Optional Docker settings are `REVIEW_CONTAINER`, `REVIEW_CONTAINER_USER`, and an absolute `REVIEW_REMOTE_DIR` inside the container. Use a non-root user. For a plain host, the default remote directory is relative to the SSH login directory. Paths for the worker may not contain spaces.
+
+Add the following stdio entry to the **remote** agent's MCP configuration. Replace the path with the actual absolute path. Restart only the MCP connection when changing its configuration.
+
+```json
+{
+  "mcpServers": {
+    "orca_review": {
+      "command": "python3",
+      "args": ["-B", "/absolute/path/to/orca-review/bridge.py"]
+    }
+  }
+}
+```
+
+## Limits and trust boundary
+
+- Intended for a single trusted user and trusted repositories. Do not expose the bridge to another user or an untrusted agent. Anyone running as the bridge user is inside the trust boundary. Identifiers and caller metadata are routing aids, not authentication.
+- The relay can access your paired Orca environment. The agent inherits permissions from its client. The read-only review prompt does not sandbox unrelated agent tools. Review questions, code excerpts and context may be sent to the configured model provider.
+- Local JSON transcripts under `review/dist/ReviewThreads` contain source selections and replies. They have no automatic expiry. Do not commit runtime output. Remote Orca history follows the host's own retention policy.
+- Navigation uses the live worktree even for historical diffs. The reader skips binary files, symlinks and files larger than 3 MB. Symbol navigation supports C and C++ syntax, with a cap of 80 matching files and 500 rows. Same-name symbols, macros, overloads and indirect calls may be ambiguous or missing. The UI flags partial results.
+- The automated tests use a synthetic Git repository. The generic build requires your own paired Orca deployment for full integration testing. No accounts, example private repositories, credentials or executables are included.
+
+## License
+
+MIT. See [LICENSE](LICENSE) for the upstream notice. Orca and third-party dependencies retain their own licenses.
