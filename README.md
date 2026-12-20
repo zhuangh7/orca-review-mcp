@@ -14,7 +14,7 @@ Open a remote Git diff in a Windows Electron window, navigate the worktree, then
 
 A local Node relay opens an outbound SSH connection. A Python process on Linux accepts same-UID stdio bridges through a private Unix socket. Each MCP client gets an isolated local server and a window per review. Orca RPC supplies the diff and the conversation fork. A separate read-only SSH worker uses Git, clangd and Tree-sitter for navigation.
 
-Opening a review does not keep the model in a polling loop. While preparing a fork, the server makes a bounded series of history reads to find a completed assistant response. User questions and review completion trigger messages. The fork uses `review_search`, `review_read` and `review_reply`. Clients without an Orca structured session ID cannot use the automatic fork route.
+Opening a review does not keep the model in a polling loop. While preparing a fork, the server makes a bounded series of history reads to find a completed assistant response. User questions and review completion trigger messages. The fork can use `review_search` and `review_read`. The window waits for the Orca delivery receipt through `agent.wait` and retrieves the tagged reply from that exact fork. The legacy `review_reply` route remains available. Clients without an Orca structured session ID cannot use the automatic fork route.
 
 ## Build on Windows
 
@@ -31,6 +31,14 @@ node review/ui-build.cjs
 ```
 
 The build writes to `review/dist/review` and does not replace the Orca application. Use a working Electron 45 executable. The Orca desktop must already be paired with your Linux Orca host. Its saved environment label and the SSH config alias may differ.
+
+## Reconnection
+
+An interactive Electron window runs independently of the MCP client that opened it. A window-owned worker keeps the original fork ID and a local transcript. If the worker exits, its replacement checks the review, parent, child, worktree, revision and provider before restoring the conversation. During a relay outage the panel shows 自动重连中. You can submit one question during the outage and keep reading the diff. A pending question has a ten-minute deadline. When delivery is uncertain, the worker searches for the matching turn instead of submitting it again. Recovery uses bounded history reads and never asks the model to poll.
+
+The Linux stdio bridge reconnects to the relay socket, repeats initialization and resumes read requests. A window launch with uncertain delivery returns an error instead of opening a duplicate. Run `python3 -B -m unittest test_bridge` on Linux to test the replay policy in an isolated socket.
+
+Update both the local build and remote `bridge.py`. Processes already running old code keep that version until their next launch. This feature covers transport and worker interruptions while the review window remains open. It does not reopen a closed window or recreate a deleted fork. If the host cannot confirm identity, the worker will not substitute another session.
 
 ## Remote setup
 

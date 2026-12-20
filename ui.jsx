@@ -796,15 +796,17 @@ function App() {
             <MessagesSquare />
             <strong title={ai}>{ai}</strong>
             <small className={ready ? "ok" : ""}>
-              {!connected && mode === "caller"
-                ? "分支已断开"
-                : ready === null
-                  ? "检查中"
-                  : ready
-                    ? thinking
-                      ? "审查中"
-                      : "● 就绪"
-                    : "未登录"}
+              {fork?.reconnecting && mode === "caller"
+                ? "自动重连中…"
+                : !connected && mode === "caller"
+                  ? "分支已断开"
+                  : ready === null
+                    ? "检查中"
+                    : ready
+                      ? thinking
+                        ? "审查中"
+                        : "● 就绪"
+                      : "未登录"}
             </small>
             <span className="grow" />
             <B

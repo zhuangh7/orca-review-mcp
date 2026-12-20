@@ -35,7 +35,11 @@ function history(a, e) {
   const v = JSON.parse(fs.readFileSync(archive(a.session), "utf8"));
   if (!v.parent || v.parent !== origin(e))
     throw Error("Only the initiating chat may read this review.");
-  return { ...v, total: v.turns.length, turns: v.turns.slice(a.start, a.start + 2) };
+  return {
+    ...v,
+    total: v.turns.length,
+    turns: v.turns.slice(a.start, a.start + 2).map(({ requestId, ...turn }) => turn),
+  };
 }
 function forward(name, a, e) {
   if (!/^[a-f0-9]{32}$/.test(a.review)) throw Error("Invalid review ID");
@@ -89,7 +93,7 @@ async function branch(r, call, actions) {
     }
   }
   if (!item) throw Error("主会话尚无可分叉的已完成回复，请在本轮结束后重试");
-  const child = randomUUID();
+  const child = r.target || randomUUID();
   const params = structuredAgentSessionCreateParams({
     sessionId: child,
     agent: r.agent,
@@ -102,6 +106,45 @@ async function branch(r, call, actions) {
   r.child = child;
   r.turns = [];
   save(r);
+  return listen(r, actions);
+}
+async function recover(r, call, actions) {
+  const file = archive(r.target);
+  if (!fs.existsSync(file)) return branch(r, call, actions);
+  const v = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (
+    v.review !== r.id ||
+    v.parent !== r.sid ||
+    v.child !== r.target ||
+    v.worktree !== r.worktree ||
+    v.revision !== r.revision ||
+    v.receipt
+  )
+    throw Error("Review identity mismatch");
+  let info;
+  for (let i = 0; !r.closed; i++) {
+    try {
+      info = await call("agent.show", { id: r.target });
+      break;
+    } catch (err) {
+      if (i >= 40) throw err;
+      await new Promise((ok) => setTimeout(ok, Math.min(10000, 1000 * 2 ** i)));
+    }
+  }
+  if (r.closed) return;
+  if (
+    info.orcaSessionId !== r.target ||
+    info.kind !== "chat" ||
+    info.places?.length !== 1 ||
+    info.places[0].agent !== r.agent
+  )
+    throw Error("Cannot confirm original Review session");
+  r.child = v.child;
+  r.turns = v.turns;
+  return listen(r, actions);
+}
+async function listen(r, actions) {
+  const child = r.child;
   const server = (r.server = net.createServer((c) => {
     let data = "";
     c.on("error", () => {}).setTimeout(60000, () => c.destroy());
@@ -116,7 +159,7 @@ async function branch(r, call, actions) {
           !sid ||
           sid !== child ||
           r.closed ||
-          !r.pending ||
+          (!r.pending && name !== "review_reply") ||
           a.review !== r.id ||
           !Object.hasOwn(actions, name)
         )
@@ -156,4 +199,4 @@ async function finish(r, call) {
   save(r);
   log("handoff " + r.child + " " + v.receipt.delivery);
 }
-module.exports = { branch, finish, forward, save, history, origin, log };
+module.exports = { branch, recover, finish, forward, save, history, origin, log };

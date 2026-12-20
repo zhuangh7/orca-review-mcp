@@ -45,7 +45,21 @@ if (!app.requestSingleInstanceLock()) {
     const row = JSON.parse(fs.readFileSync(recentFile, "utf8"));
     if (row?.id && row.path) recent = row;
   } catch {}
-  const channel = process;
+  let channel = process;
+  function lifecycle(event) {
+    if (bg || !linked) return;
+    try {
+      fs.appendFileSync(
+        path.join(root, "Relay/window.log"),
+        new Date().toISOString() + " " + linked.rid + " pid=" + process.pid + " " + event + "\n",
+      );
+    } catch {}
+  }
+  app.on("before-quit", () => lifecycle("before-quit"));
+  app.on("render-process-gone", (_, wc, details) =>
+    lifecycle("renderer " + details.reason + " " + details.exitCode),
+  );
+  process.on("uncaughtExceptionMonitor", () => lifecycle("uncaught-exception"));
   let forkInfo,
     pending,
     detached = false,
@@ -75,8 +89,68 @@ if (!app.requestSingleInstanceLock()) {
         pending = null;
       }
     };
-    process.on("message", receive);
+    if (linked.owner) {
+      let ending = false,
+        retries = 0,
+        watcher,
+        offline = false,
+        restarting = false;
+      const refresh = () => {
+        if (ending) return;
+        try {
+          offline =
+            JSON.parse(fs.readFileSync(path.join(root, "Relay/status.json"), "utf8")).connected ===
+            false;
+        } catch {}
+        if (forkInfo && forkInfo.reconnecting !== (offline || restarting))
+          receive({ ...forkInfo, reconnecting: offline || restarting });
+      };
+      try {
+        watcher = fs.watch(path.join(root, "Relay"), (_, file) => {
+          if (file === "status.json") setTimeout(refresh, 80);
+        });
+      } catch {}
+      app.on("before-quit", () => {
+        ending = true;
+        watcher?.close();
+      });
+      const start = () => {
+        if (ending) return;
+        const worker = (channel = spawn(
+          JSON.parse(fs.readFileSync(path.join(__dirname, "node.json"), "utf8")),
+          [path.join(__dirname, "tools.cjs"), "--review-worker"],
+          { windowsHide: true, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"] },
+        ));
+        const lost = () => {
+          if (ending || channel !== worker || worker.restarting) return;
+          worker.restarting = true;
+          restarting = true;
+          refresh();
+          lifecycle("worker-lost");
+          if (win && !win.isDestroyed())
+            win.webContents.send("review:progress", "正在重连原 Review 分支");
+          setTimeout(start, Math.min(15000, 500 * 2 ** Math.min(5, retries++)));
+        };
+        worker.on("error", lost);
+        worker.once("disconnect", lost);
+        worker.on("message", (m) => {
+          if (ending || worker !== channel) return;
+          if (m.type === "branch" && m.child === linked.owner.target) {
+            retries = 0;
+            restarting = false;
+            lifecycle("worker-ready");
+            if (pending && !worker.sent)
+              worker.send({ type: "ask", turn: pending.turn, input: pending.input });
+          }
+          receive(m);
+          if (m.type === "branch") refresh();
+        });
+        worker.send(linked.owner);
+      };
+      start();
+    } else process.on("message", receive);
     process.on("disconnect", () => {
+      lifecycle("ipc-disconnect");
       if (channel === process) {
         closeLink();
         if (bg) app.quit();
@@ -241,7 +315,10 @@ if (!app.requestSingleInstanceLock()) {
   });
   handle("branch", () => forkInfo);
   handle("finish", () => {
-    if (linked && !pending) win.close();
+    if (linked && !pending) {
+      lifecycle("finish");
+      win.close();
+    }
   });
   handle("route", () => {
     fresh?.stop();
@@ -262,8 +339,8 @@ if (!app.requestSingleInstanceLock()) {
     if (scope?.now !== now || typeof input !== "string" || input.length > 115000)
       throw Error("引用内容过大或工作树已切换");
     if (linked && mode !== "new") {
-      if (detached || !channel.connected)
-        throw Error("审查分支已断开。请从审查分支重新打开或手动选择新会话。");
+      if (detached || (!channel.connected && !linked.owner))
+        throw Error("审查分支已断开，未转发给其他会话。");
       if (pending) throw Error("正在等待审查分支回复");
       const turn = require("node:crypto").randomUUID();
       return new Promise((resolve, reject) => {
@@ -286,8 +363,11 @@ if (!app.requestSingleInstanceLock()) {
             reject(e);
           },
         };
-        if (!linked.migrating || channel !== process) channel.send({ type: "ask", turn, input });
-        else if (forkInfo?.failure) {
+        if (linked.owner && !channel.connected) return;
+        if (!linked.migrating || channel !== process) {
+          channel.sent = true;
+          channel.send({ type: "ask", turn, input });
+        } else if (forkInfo?.failure) {
           pending.reject(Error(forkInfo.failure));
           pending = null;
         }
@@ -408,6 +488,7 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     if (bg) win.on("show", () => app.exit(83));
+    win.on("close", () => lifecycle("window-close"));
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.webContents.session.setPermissionRequestHandler((w, p, cb) => cb(false));
