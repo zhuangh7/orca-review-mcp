@@ -28,7 +28,7 @@ class LspTests(unittest.TestCase):
         cls.addClassCleanup(os.chdir, original)
         cls.addClassCleanup(setattr, semantic, 'STATE', old_state)
         semantic.STATE = Path(temp.name) / 'cache'
-        cls.root = Path(temp.name) / 'project'
+        cls.root = Path(temp.name).resolve() / 'project'
         cls.root.mkdir()
         os.chdir(cls.root)
         subprocess.run(['git', 'init', '-q'], check=True)

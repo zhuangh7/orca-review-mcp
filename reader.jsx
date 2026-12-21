@@ -456,7 +456,7 @@ export function Reader({
           </div>
         )}
         <span className="grow" />
-        <button title="搜索全文 Ctrl+F" onClick={() => showFind("search")}>
+        <button title="搜索全文 ⌘/Ctrl+F" onClick={() => showFind("search")}>
           <Search />
         </button>
         <button title="自动换行" aria-pressed={wrap} onClick={() => Wrap(!wrap)}>
@@ -598,12 +598,12 @@ export function Reader({
         )}
       </div>
       <div className="foot">
-        <button onClick={() => showFind("line")} title="跳转到行 Ctrl+G">
+        <button onClick={() => showFind("line")} title="跳转到行 ⌘/Ctrl+G">
           {count ? count + " 行 · 跳转" : ""}
         </button>
         {bottom}
         <span className="grow" />
-        定义 Ctrl+点击　提问 Ctrl+L
+        定义 ⌘/Ctrl+点击　提问 ⌘/Ctrl+L
       </div>
     </article>
   );

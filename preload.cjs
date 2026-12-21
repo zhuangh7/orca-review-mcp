@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("review", {
+  local: process.platform === "darwin" && process.argv.includes("--orca-local"),
   onBranch: (cb) => {
     const l = (e, x) => cb(x);
     ipcRenderer.on("review:branch", l);

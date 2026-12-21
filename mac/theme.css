@@ -1,0 +1,32 @@
+:root {
+  --foreground: #1c2634;
+  --background: #fff;
+  --sidebar: #f5f7fa;
+  --border: #d9e0e8;
+  --muted: #edf1f6;
+  --muted-foreground: #586778;
+  --popover: #fff;
+  --primary: #135bbb;
+  --primary-foreground: white;
+  --accent: #e2edff;
+  --ring: #3682df;
+  --git-decoration-added: #14754c;
+  --git-decoration-deleted: #b43242;
+  --git-decoration-modified: #976108;
+}
+.dark {
+  --foreground: #e3e8f1;
+  --background: #171b21;
+  --sidebar: #20262e;
+  --border: #374252;
+  --muted: #283240;
+  --muted-foreground: #a5b2c5;
+  --popover: #242c36;
+  --primary: #94c3ff;
+  --primary-foreground: #122239;
+  --accent: #263f5c;
+  --ring: #75aff4;
+  --git-decoration-added: #66dba0;
+  --git-decoration-deleted: #ff8d96;
+  --git-decoration-modified: #f0c36a;
+}

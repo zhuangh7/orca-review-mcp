@@ -301,15 +301,20 @@ function App() {
     T(t);
     C([]);
     W("");
-    open(t, t.link?.revision || "work", !t.link);
+    const latest = t.revision === "latest";
+    if (!latest) open(t, t.link?.revision || "work", !t.link && !api.local);
     if (t.link) {
       A(true);
       return;
     }
     try {
       const h = await api.history(t.id);
-      if (token === version.current) C(h.items);
+      if (token === version.current) {
+        C(h.items);
+        if (latest) open(t, h.items[0]?.id || "work");
+      }
     } catch (e) {
+      if (latest && token === version.current) open(t, "work");
       if (token === version.current) W("提交记录加载失败 · 点击刷新重试");
     }
   }
@@ -448,7 +453,7 @@ function App() {
         ...new Set([
           idx,
           ...refs.map((p) => items.findIndex((x) => x.path === p.file || x.oldPath === p.file)),
-          ...(tree.link && !all && mode === "caller" ? [] : files.map((_, i) => i)),
+          ...((tree.link || api.local) && !all && mode === "caller" ? [] : files.map((_, i) => i)),
         ]),
       ]
         .filter((i) => i >= 0)
@@ -501,7 +506,7 @@ function App() {
         project: tree.name,
         branch: tree.branch,
         revision: f.plain ? "实时工作树" : commit || "工作区 vs " + data.head,
-        files: files
+        files: (api.local && !all ? ids.map((i) => items[i]) : files)
           .map((x) => x.path)
           .join("\n")
           .slice(0, 6500),
@@ -605,7 +610,7 @@ function App() {
           <GitPullRequest />
           Orca Review
         </strong>
-        <span className="host">remote</span>
+        <span className="host">{api.local ? "本机" : "remote"}</span>
         <GitBranch />
         <select
           id="project"
@@ -784,7 +789,7 @@ function App() {
           ) : busy || (f && !doc) ? (
             <div className="center">
               <LoaderCircle className="spin" />
-              {busy ? "正在连接 remote" : "正在读取文件"}
+              {busy ? api.local ? "正在读取本地仓库" : "正在连接 remote" : "正在读取文件"}
             </div>
           ) : (
             <div className="center">{doc?.skip || (!f ? "没有变更" : "没有可显示的文本差异")}</div>
@@ -840,7 +845,7 @@ function App() {
                     : "专用 Review 分支"
                   : "本机 Codex"}
               </option>
-              <option value="new">单独的 agy 新会话</option>
+              {!api.local && <option value="new">单独的 agy 新会话</option>}
             </select>
             {tree?.link ? (
               <>
@@ -874,7 +879,7 @@ function App() {
                 </button>
               </>
             ) : (
-              <small>remote · 只读检索</small>
+              <small>{api.local ? "提问时发送上下文至 Codex" : "remote · 只读检索"}</small>
             )}
           </div>
           <div className="messages" ref={chatBox}>
@@ -1022,7 +1027,7 @@ function App() {
             <>
               <B onClick={() => cite(menu.q)}>
                 <MessagesSquare />
-                添加到聊天<small>Ctrl+L</small>
+                添加到聊天<small>{api.local ? "⌘L" : "Ctrl+L"}</small>
               </B>
               <B
                 disabled={!!thinking || !ready}

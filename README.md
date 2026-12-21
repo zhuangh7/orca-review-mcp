@@ -1,8 +1,52 @@
 # Orca Review MCP
 
-Open a remote Git diff in a Windows Electron window, navigate the worktree, then ask about a selection in a dedicated Orca chat. The desktop UI is in Simplified Chinese. Independent community project built against [Orca](https://github.com/stablyai/orca), with no affiliation implied.
+Review Git diffs, browse files and ask questions about selected code in a Simplified Chinese desktop UI. Choose the setup that matches your worktree.
 
-## Workflow
+| Mode | Where the code lives | How to start |
+| --- | --- | --- |
+| [macOS local review](#macos-local-review) | On your Mac | Open Electron directly or call `review_show` from the Codex workspace in the ChatGPT app. |
+| [Windows and Linux workflow](#windows-and-linux-workflow) | On a remote Linux host | Connect the Windows Electron viewer to a paired [Orca](https://github.com/stablyai/orca) environment over SSH. |
+
+This is an independent community project with no affiliation implied.
+
+## macOS local review
+
+### 安装与启动
+
+独立模式复用中文审阅窗口和代码导航，无需 Windows、SSH 或 Orca 服务。安装 Node.js、Git、uv 和 ChatGPT App，确认 Codex 已登录。以下步骤在 Apple Silicon Mac 上验证过。把示例路径替换为受信任的 Git 仓库根目录，在本项目根目录执行。
+
+```sh
+repo="/absolute/path/to/repo"
+cd mac
+npm ci
+node node_modules/electron/install.js
+uv venv --python 3.12
+uv pip install -r ../requirements.txt
+npm run build
+npm test
+npm start -- "$repo"
+```
+
+### 接入 ChatGPT App 的 Codex 工作区
+
+关闭测试窗口后，在同一终端的 `mac` 目录中注册本地 stdio 服务。可在命令末尾追加其他受信任的 Git 仓库根目录。第一个仓库为默认项目。
+
+```sh
+codex mcp add orca_review -- "$(command -v node)" "$PWD/server.cjs" "$repo"
+codex mcp get orca_review
+```
+
+重新加载 Codex 的 MCP 连接或重启应用后，在 Codex 工作区请求调用 `review_list` 或 `review_show`。后者接受返回的绝对路径 `worktree` 和 `revision`（默认 `work`，也可指定 `latest`）。用 `codex mcp remove orca_review` 取消注册。
+
+在 Codex 工作区试试“用 Orca 打开当前仓库的工作区改动”或“用 Orca 审阅最新提交”。关闭窗口后可以再次调用 `review_show`，无需手动启动后台服务。如果没有看到工具，运行 `codex mcp get orca_review` 检查 Node、服务脚本和仓库的绝对路径。
+
+### 审阅范围与隐私
+
+工作区对比 HEAD，包含未被忽略的未跟踪文件。提交视图对比第一父提交。完整仓库和符号导航读取当前工作树。文本上限为 3 MB。按 ⌘F 搜索，⌘G 跳行，⌘L 引用选区。
+
+点击提问或整组审查会把问题及代码上下文发给已登录的 Codex，独立的只读 Codex 进程也可以检索本机文件。请先检查敏感内容。对话不会同步回发起窗口，不提供远程版的会话分叉和历史工具。可用 REVIEW_CODEX 环境变量指定 CLI 位置。
+
+## Windows and Linux workflow
 
 1. In a structured Orca chat on the remote machine, ask the agent to call `review_show` with `revision: "work"` or `"latest"` and finish its turn. The optional `worktree` is the absolute path of a registered Git worktree. Use `review_list` for discovery.
 2. Switch between **变更** and **完整仓库**. The latter lists Git tracked paths and the review changes. Use Ctrl+F to search a file and Ctrl+G to jump to a line. F7 moves between hunks. V marks the file reviewed.
@@ -10,7 +54,7 @@ Open a remote Git diff in a Windows Electron window, navigate the worktree, then
 4. Select code in a changed or unchanged file. Press Ctrl+L or use the context menu to add the selection to chat. Enter sends, Shift+Enter inserts a newline.
 5. End the review to send a short digest and the fork ID to the initiating chat. Use `review_history` in that chat to retrieve earlier discussion, two turns per call.
 
-## Architecture
+## Remote architecture
 
 A local Node relay opens an outbound SSH connection. A Python process on Linux accepts same-UID stdio bridges through a private Unix socket. Each MCP client gets an isolated local server and a window per review. Orca RPC supplies the diff and the conversation fork. A separate read-only SSH worker uses Git, clangd and Tree-sitter for navigation.
 
