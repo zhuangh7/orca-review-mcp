@@ -147,17 +147,214 @@ function build(f, d) {
   });
   return { rows, groups };
 }
-const Row = React.memo(function Row({ r, match, current }) {
+const wordChar = /^[\p{L}\p{N}\p{M}_$]+$/u;
+function occurrences(rows, q, sensitive, whole) {
+  if (!q) return [];
+  const boundary = whole ? "[\\p{L}\\p{M}\\p{N}_$]" : "";
+  const re = new RegExp(
+    (whole ? "(?<!" + boundary + ")" : "") +
+      RegExp.escape(q) +
+      (whole ? "(?!" + boundary + ")" : ""),
+    sensitive ? "gu" : "giu",
+  );
+  const out = [];
+  for (const r of rows)
+    for (const m of r.t.matchAll(re))
+      out.push({ pos: r.key, start: m.index, end: m.index + m[0].length });
+  return out;
+}
+function textRange(el, start, end) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT),
+    range = new Range();
+  let offset = 0,
+    n;
+  while ((n = walker.nextNode())) {
+    const limit = offset + n.length;
+    if (offset <= start && start < limit) range.setStart(n, start - offset);
+    if (end <= limit) {
+      range.setEnd(n, end - offset);
+      return range;
+    }
+    offset = limit;
+  }
+}
+function Overview({ code, shown, groups, go, hits, current, word }) {
+  const rail = useRef(),
+    thumb = useRef(),
+    canvas = useRef(),
+    drag = useRef(),
+    markers = useRef([]);
+  const index = useMemo(() => new Map(shown.map((r, i) => [r.key, i])), [shown]);
+  useLayoutEffect(() => {
+    const box = code.current,
+      section = box.firstElementChild,
+      bar = rail.current,
+      handle = thumb.current;
+    const lines = section.children;
+    function position() {
+      const h = bar.clientHeight,
+        total = box.scrollHeight,
+        visible = box.clientHeight;
+      const size = Math.min(h, Math.max(38, (h * visible) / total));
+      handle.style.height = size + "px";
+      handle.style.transform =
+        "translateY(" + ((h - size) * box.scrollTop) / Math.max(1, total - visible) + "px)";
+      handle.hidden = total <= visible;
+    }
+    function paint() {
+      position();
+      const h = bar.clientHeight,
+        total = box.scrollHeight,
+        style = getComputedStyle(bar);
+      const layer = canvas.current;
+      layer.height = h;
+      layer.width = 12;
+      const ctx = layer.getContext("2d");
+      markers.current = [];
+      for (const [i, g] of groups.entries()) {
+        const first = lines[index.get(g.start)] || lines[index.get(g.end)];
+        const last = lines[index.get(g.end)] || first;
+        if (!first) continue;
+        const y = Math.min(h - 5, (first.offsetTop * h) / total),
+          end = Math.max(y + 5, ((last.offsetTop + last.offsetHeight) * h) / total);
+        ctx.fillStyle = style.getPropertyValue(g.plus ? (g.minus ? "--blue" : "--green") : "--red");
+        ctx.fillRect(1, Math.floor(y), 7, Math.ceil(end - y));
+        markers.current.push({ i, y, end });
+      }
+      let prev;
+      for (const hit of hits) {
+        if (prev === hit.pos) continue;
+        prev = hit.pos;
+        const line = lines[index.get(hit.pos)];
+        if (line) {
+          ctx.fillStyle = word ? "#7297d8" : "#d78b1b";
+          ctx.fillRect(8, Math.min(h - 3, Math.floor((line.offsetTop * h) / total)), 4, 3);
+        }
+      }
+    }
+    function highlightVisible() {
+      const normal = new Highlight(),
+        active = new Highlight();
+      if (hits.length) {
+        let lo = 0,
+          hi = lines.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (lines[mid].offsetTop < box.scrollTop) lo = mid + 1;
+          else hi = mid;
+        }
+        const start = shown[Math.max(0, lo - 1)]?.key ?? 0;
+        let a = 0,
+          b = hits.length;
+        while (a < b) {
+          const mid = (a + b) >> 1;
+          if (hits[mid].pos < start) a = mid + 1;
+          else b = mid;
+        }
+        for (let j = a; j < hits.length; j++) {
+          const hit = hits[j],
+            line = lines[index.get(hit.pos)];
+          if (!line) continue;
+          if (line.offsetTop > box.scrollTop + box.clientHeight) break;
+          const range = textRange(line.lastElementChild, hit.start, hit.end);
+          if (range) (hit === current ? active : normal).add(range);
+        }
+      }
+      CSS.highlights.set(word ? "symbol" : "matches", normal);
+      CSS.highlights.set("active-match", active);
+    }
+    const refresh = () => {
+      paint();
+      highlightVisible();
+    };
+    const onScroll = () => {
+      position();
+      if (hits.length) highlightVisible();
+    };
+    const observer = new ResizeObserver(refresh);
+    observer.observe(section);
+    observer.observe(box);
+    const theme = new MutationObserver(paint);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    box.addEventListener("scroll", onScroll);
+    refresh();
+    return () => {
+      observer.disconnect();
+      theme.disconnect();
+      box.removeEventListener("scroll", onScroll);
+      for (const name of ["symbol", "matches", "active-match"]) CSS.highlights.delete(name);
+    };
+  }, [shown, groups, hits, current, word]);
+  function marker(e) {
+    const y = e.clientY - rail.current.getBoundingClientRect().top;
+    return markers.current.find((m) => y >= m.y - 1 && y <= m.end + 1);
+  }
+  function slide(e) {
+    const box = code.current,
+      bar = rail.current;
+    const y = e.clientY - bar.getBoundingClientRect().top - drag.current;
+    box.scrollTop =
+      (y / Math.max(1, bar.clientHeight - thumb.current.offsetHeight)) *
+      (box.scrollHeight - box.clientHeight);
+  }
+  return (
+    <div
+      className="overview"
+      ref={rail}
+      onWheel={(e) => {
+        code.current.scrollTop += e.deltaY;
+      }}
+    >
+      <canvas
+        ref={canvas}
+        onPointerMove={(e) => {
+          const m = marker(e),
+            g = groups[m?.i];
+          e.currentTarget.title = g
+            ? "变更 " + (m.i + 1) + "  +" + g.plus + " −" + g.minus
+            : "点击定位";
+        }}
+        onClick={(e) => {
+          const m = marker(e);
+          if (m) go(m.i);
+          else {
+            drag.current = thumb.current.offsetHeight / 2;
+            slide(e);
+            drag.current = null;
+          }
+        }}
+      />
+      <div
+        className="scrollTrack"
+        title="拖动浏览 · 点击定位"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current =
+            e.target === thumb.current
+              ? e.clientY - thumb.current.getBoundingClientRect().top
+              : thumb.current.offsetHeight / 2;
+          slide(e);
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) slide(e);
+        }}
+        onLostPointerCapture={() => (drag.current = null)}
+      >
+        <div ref={thumb} />
+      </div>
+    </div>
+  );
+}
+
+const Row = React.memo(function Row({ r }) {
   return (
     <div
       data-pos={r.key}
       data-a={r.a}
       data-b={r.b}
-      className={
-        "line " +
-        (r.sign === "+" ? "insert" : r.sign === "-" ? "delete" : "") +
-        (current ? " current" : match ? " match" : "")
-      }
+      className={"line " + (r.sign === "+" ? "insert" : r.sign === "-" ? "delete" : "")}
     >
       <i>{r.a}</i>
       <i>{r.b}</i>
@@ -231,20 +428,40 @@ export function Reader({
     gap(rows.length);
     return out;
   }, [rows, view, extra]);
+  const [symbol, SymbolText] = useState(""),
+    [sensitive, Case] = useState(false),
+    [whole, Whole] = useState(false);
+  const source = single ? shown : rows;
   const hits = useMemo(
     () =>
-      find === "search" && query
-        ? rows
-            .filter(
-              (r) =>
-                r.t.toLowerCase().includes(query.toLowerCase()) &&
-                (!single || (view === "old" ? r.a : r.b)),
-            )
-            .map((r) => r.key)
-        : [],
-    [rows, query, find, view],
+      occurrences(
+        source,
+        find === "search" ? query : find ? "" : symbol,
+        !find || sensitive,
+        !find || whole,
+      ),
+    [source, find, query, symbol, sensitive, whole],
   );
-  const matches = useMemo(() => new Set(hits), [hits]);
+  const previousHits = useRef();
+  const active = find === "search" ? hits[match] : null;
+  function selected() {
+    const sel = getSelection();
+    if (!code.current?.contains(sel.anchorNode) || !code.current.contains(sel.focusNode)) return "";
+    const t = sel.toString().trim();
+    return t.length <= 512 && !/[\r\n]/.test(t) ? t : "";
+  }
+  function closeFind() {
+    F("");
+    SymbolText("");
+    code.current?.focus({ preventScroll: true });
+  }
+  function doubleClick(e) {
+    if (e.ctrlKey || e.metaKey || !e.target.closest("code")) return;
+    const text = selected();
+    if (!text || !wordChar.test(text)) return;
+    F("");
+    SymbolText(text);
+  }
   function scroll(pos, block = "center") {
     const box = code.current;
     if (!box) return;
@@ -296,10 +513,17 @@ export function Reader({
   }, [doc, target, rows]);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const showFind = (k) => {
+    const text = selected() || symbol;
+    const row = getSelection()?.anchorNode?.parentElement?.closest(".line");
+    if (text && row && code.current.contains(row)) cursor.current = Number(row.dataset.pos);
     F(k);
-    Q("");
+    Q(k === "search" ? text || (find === "line" ? "" : query) : "");
+    SymbolText("");
     M(0);
-    setTimeout(() => field.current?.focus(), 0);
+    setTimeout(() => {
+      field.current?.focus();
+      field.current?.select();
+    }, 0);
   };
   function seek(i) {
     if (find === "line") {
@@ -312,15 +536,34 @@ export function Reader({
     } else if (hits.length) {
       const m = (i + hits.length) % hits.length;
       M(m);
-      scroll(hits[m]);
+      scroll(hits[m].pos);
     }
   }
-  useEffect(() => {
-    if (hits.length) {
-      M(0);
-      scroll(hits[0]);
+  useLayoutEffect(() => {
+    if (find !== "search" || !hits.length) return;
+    const first = hits.findIndex((h) => h.pos >= cursor.current);
+    const index = Math.max(0, first);
+    previousHits.current = { hits, index };
+    M(index);
+    scroll(hits[index].pos);
+  }, [hits]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    if (previousHits.current?.hits === hits) {
+      if (match !== previousHits.current.index) return;
+      previousHits.current = null;
     }
-  }, [query]);
+    const box = code.current,
+      el = box.querySelector('[data-pos="' + active.pos + '"] code');
+    if (!el) return;
+    const rect = textRange(el, active.start, active.end)?.getBoundingClientRect(),
+      bounds = box.getBoundingClientRect();
+    if (!rect) return;
+    if (rect.left < bounds.left || rect.right > bounds.right)
+      box.scrollLeft += rect.left - bounds.left - bounds.width / 3;
+    if (rect.top < bounds.top + 54 || rect.bottom > bounds.bottom)
+      box.scrollTop += rect.top - bounds.top - bounds.height / 2;
+  }, [active, shown]);
   useEffect(() => {
     const key = (e) => {
       if (
@@ -331,9 +574,11 @@ export function Reader({
         e.preventDefault();
         showFind(e.key.toLowerCase() === "f" ? "search" : "line");
       }
-      if (e.key === "Escape" && find) {
-        F("");
-        code.current.focus({ preventScroll: true });
+      if (e.key === "Escape" && (find || symbol) && !e.target.closest(".ai")) closeFind();
+      if (e.key === "F3" && !e.target.closest(".ai")) {
+        e.preventDefault();
+        if (find === "search") seek(match + (e.shiftKey ? -1 : 1));
+        else showFind("search");
       }
       if (e.key === "F7") {
         e.preventDefault();
@@ -384,6 +629,46 @@ export function Reader({
       box.querySelector(".line:last-child");
     line?.scrollIntoView({ block: "center" });
   }, [view]);
+  const body = useMemo(
+    () => (
+      <section>
+        {shown.map((r) =>
+          r.gap ? (
+            <div className="gap" key={"gap" + r.from}>
+              {r.lo > 0 && (
+                <button onClick={() => E({ ...extra, [r.from]: [r.more[0] + 30, r.more[1]] })}>
+                  ↓ 向下 30 行
+                </button>
+              )}
+              <button onClick={() => E({ ...extra, [r.from]: [Infinity, 0] })}>
+                展开 {r.hi - r.lo} 行
+              </button>
+              {r.hi < rows.length && (
+                <button
+                  onClick={(e) => {
+                    const box = code.current,
+                      y =
+                        e.currentTarget.parentNode.nextElementSibling?.getBoundingClientRect().top,
+                      anchor = e.currentTarget.parentNode.nextElementSibling;
+                    E({ ...extra, [r.from]: [r.more[0], r.more[1] + 30] });
+                    requestAnimationFrame(() => {
+                      if (anchor?.isConnected)
+                        box.scrollTop += anchor.getBoundingClientRect().top - y;
+                    });
+                  }}
+                >
+                  ↑ 向上 30 行
+                </button>
+              )}
+            </div>
+          ) : (
+            <Row key={r.key} r={r} />
+          ),
+        )}
+      </section>
+    ),
+    [shown, extra, code],
+  );
   const name = f?.path.split("/").pop(),
     dirs = f?.path.split("/").slice(0, -1) || [];
   const count = useMemo(() => {
@@ -486,123 +771,102 @@ export function Reader({
           </>
         )}
       </div>
-      {find && (
-        <div className="bar finder">
-          <Search />
-          <input
-            ref={field}
-            placeholder={find === "line" ? "输入行号后按 Enter" : "搜索文件内容"}
-            value={query}
-            onChange={(e) => Q(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                seek(match + (e.shiftKey ? -1 : 1));
-              }
-            }}
-          />
-          {find === "search" ? (
-            <>
-              <small>
-                {hits.length ? match + 1 : 0} / {hits.length} 行
-              </small>
-              <button onClick={() => seek(match - 1)}>
-                <ChevronUp />
-              </button>
-              <button onClick={() => seek(match + 1)}>
-                <ChevronDown />
-              </button>
-            </>
-          ) : (
-            <small>
-              {query && !rows.some((r) => r[view === "old" ? "a" : "b"] === +query)
-                ? "没有此行"
-                : "跳转到行"}
-            </small>
-          )}
-          <button onClick={() => F("")}>
-            <X />
-          </button>
-        </div>
-      )}
       {top}
       <div className="reading">
+        {find && (
+          <div
+            className="findWidget"
+            role="search"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                closeFind();
+              }
+            }}
+          >
+            <div className="findBox">
+              <input
+                ref={field}
+                placeholder={find === "line" ? "输入行号" : "查找"}
+                aria-label={find === "line" ? "跳转到行" : "查找"}
+                value={query}
+                onChange={(e) => Q(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    seek(match + (e.shiftKey ? -1 : 1));
+                  }
+                }}
+              />
+              {find === "search" && (
+                <>
+                  <button
+                    title="区分大小写"
+                    aria-pressed={sensitive}
+                    onClick={() => Case(!sensitive)}
+                  >
+                    Aa
+                  </button>
+                  <button title="全字匹配" aria-pressed={whole} onClick={() => Whole(!whole)}>
+                    <u>ab</u>
+                  </button>
+                </>
+              )}
+            </div>
+            {find === "search" ? (
+              <>
+                <small aria-live="polite">
+                  {hits.length ? match + 1 + " / " + hits.length : query ? "无结果" : "查找"}
+                </small>
+                <button
+                  disabled={!hits.length}
+                  title="上一个 Shift+Enter"
+                  onClick={() => seek(match - 1)}
+                >
+                  <ArrowUp />
+                </button>
+                <button
+                  disabled={!hits.length}
+                  title="下一个 Enter"
+                  onClick={() => seek(match + 1)}
+                >
+                  <ArrowDown />
+                </button>
+              </>
+            ) : (
+              <small>
+                {query && !rows.some((r) => r[view === "old" ? "a" : "b"] === +query)
+                  ? "没有此行"
+                  : "跳转到行"}
+              </small>
+            )}
+            <button title="关闭 Esc" onClick={closeFind}>
+              <X />
+            </button>
+          </div>
+        )}
         <div
           className={"code " + (wrap ? "wrap" : "") + " " + (f?.plain ? "new" : view)}
           ref={code}
           tabIndex={0}
+          onDoubleClick={doubleClick}
+          onMouseDown={(e) => {
+            if (e.detail === 1 && e.button === 0) SymbolText("");
+          }}
           onContextMenu={onMenu}
           onScroll={track}
         >
-          {rows.length ? (
-            <section>
-              {shown.map((r) =>
-                r.gap ? (
-                  <div className="gap" key={"gap" + r.from}>
-                    {r.lo > 0 && (
-                      <button
-                        onClick={() => E({ ...extra, [r.from]: [r.more[0] + 30, r.more[1]] })}
-                      >
-                        ↓ 向下 30 行
-                      </button>
-                    )}
-                    <button onClick={() => E({ ...extra, [r.from]: [Infinity, 0] })}>
-                      展开 {r.hi - r.lo} 行
-                    </button>
-                    {r.hi < rows.length && (
-                      <button
-                        onClick={(e) => {
-                          const box = code.current,
-                            y =
-                              e.currentTarget.parentNode.nextElementSibling?.getBoundingClientRect()
-                                .top,
-                            anchor = e.currentTarget.parentNode.nextElementSibling;
-                          E({ ...extra, [r.from]: [r.more[0], r.more[1] + 30] });
-                          requestAnimationFrame(() => {
-                            if (anchor?.isConnected)
-                              box.scrollTop += anchor.getBoundingClientRect().top - y;
-                          });
-                        }}
-                      >
-                        ↑ 向上 30 行
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <Row
-                    key={r.key}
-                    r={r}
-                    match={matches.has(r.key)}
-                    current={hits[match] === r.key}
-                  />
-                ),
-              )}
-            </section>
-          ) : (
-            children
-          )}
+          {rows.length ? body : children}
         </div>
         {!!rows.length && (
-          <div className="rail">
-            {groups.map((g, i) => (
-              <button
-                key={i}
-                title={"变更 " + (i + 1) + "　+" + g.plus + " −" + g.minus}
-                style={{
-                  top: (100 * g.start) / rows.length + "%",
-                  height: Math.max(0.6, (100 * (g.end - g.start + 1)) / rows.length) + "%",
-                }}
-                className={g.plus ? (g.minus ? "both" : "plus") : "minus"}
-                onClick={() => go(i)}
-              />
-            ))}
-          </div>
+          <Overview {...{ code, shown, groups, go, hits, current: active, word: !!symbol }} />
         )}
       </div>
       <div className="foot">
         <button onClick={() => showFind("line")} title="跳转到行 Ctrl+G">
           {count ? count + " 行 · 跳转" : ""}
         </button>
+        {symbol && <small>{hits.length} 处同名</small>}
         {bottom}
         <span className="grow" />
         按住空格提问　·　定义 Ctrl+点击　·　引用 Ctrl+L

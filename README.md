@@ -16,6 +16,12 @@ A local Node relay opens an outbound SSH connection. A Python process on Linux a
 
 Opening a review does not keep the model in a polling loop. While preparing a fork, the server makes a bounded series of history reads to find a completed assistant response. User questions and review completion trigger messages. The fork can use `review_search` and `review_read`. The window waits for the Orca delivery receipt through `agent.wait` and retrieves the tagged reply from that exact fork. The legacy `review_reply` route remains available. Clients without an Orca structured session ID cannot use the automatic fork route.
 
+## Reading code
+
+Double-click an identifier to highlight exact spellings in the current file. Ctrl+L quotes the selection for review. Ctrl+F opens a floating find field using the selection. Toggle case sensitivity or whole words, move between individual matches with Enter and Shift+Enter or F3 and Shift+F3, and dismiss with Escape. Ctrl+G jumps to a line. Use F7 and Shift+F7 for changes.
+
+The overview beside the scrollbar maps changes and search results to the rendered lines. Click a change marker to jump to it or drag the adjacent thumb for continuous scrolling.
+
 ## Review answers
 
 The panel requests a concise HTML article for every question. Speech uses the introductory paragraph. Source references stay beside their evidence. Figures describe dependencies for the local diagram renderer, which checks nodes against source. The renderer reconstructs allowed elements and discards scripts, external media and model styles. Search or widen long answers from their toolbar. Desktop sessions can retrieve the last saved answer for the same worktree and revision selector, including older Markdown. Local changes may have moved the cited lines.
