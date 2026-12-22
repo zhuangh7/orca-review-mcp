@@ -169,15 +169,6 @@ if (!app.requestSingleInstanceLock()) {
       return fn(...args);
     });
   let planner;
-  handle("guideCache", (key, value) => {
-    if (!/^[a-f0-9]{64}$/.test(key)) throw Error("Invalid key");
-    const dir = path.join(root, "ReviewGuides"),
-      file = path.join(dir, key + ".json");
-    if (value === undefined) return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
-    if (typeof value !== "string" || value.length > 120000) throw Error("Invalid guide");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, value);
-  });
   let speech;
   handle("voice", async (action, text) => {
     speech ??= require("./voice.cjs")(win, bg, profile);
@@ -257,6 +248,7 @@ if (!app.requestSingleInstanceLock()) {
       f = s?.files[i];
     if (!f || s.now !== now) throw Error("请刷新审查");
     if (!s.cache.has(i)) {
+      if (bg) fs.appendFileSync(path.join(profile, "activity.log"), "diff " + i + "\n");
       const p = { worktree: s.worktree, filePath: f.path, oldPath: f.oldPath };
       const task = (
         s.id === "work"

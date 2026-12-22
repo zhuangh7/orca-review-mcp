@@ -605,7 +605,7 @@ export function Reader({
         </button>
         {bottom}
         <span className="grow" />
-        定义 Ctrl+点击　提问 Ctrl+L
+        按住空格提问　·　定义 Ctrl+点击　·　引用 Ctrl+L
       </div>
     </article>
   );

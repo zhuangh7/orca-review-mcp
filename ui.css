@@ -1088,219 +1088,6 @@ button:focus-visible {
 aside.ai {
   width: clamp(326px, var(--right, 26vw), min(42vw, 620px));
 }
-.journey {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-.journey.archived {
-  flex: none;
-}
-.journeyTabs {
-  display: flex;
-  gap: 13px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--rule);
-  flex: none;
-}
-.journeyTabs button {
-  display: flex;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  align-items: center;
-  padding: 9px 2px;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--dim);
-}
-.journeyTabs button[aria-pressed="true"] {
-  border-color: var(--focus);
-  color: var(--focus);
-}
-.guideScroll {
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  padding: 15px 14px 22px;
-  flex: 1;
-  overflow-anchor: none;
-}
-.patchTitle {
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.55;
-  letter-spacing: 0.1px;
-}
-.scopeHint {
-  font-size: 11px;
-  color: var(--dim);
-  margin: 4px 0 11px;
-}
-.storyList {
-  display: grid;
-  gap: 2px;
-  margin-bottom: 14px;
-}
-.storyList button,
-.flowHeading,
-.causal button {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  text-align: left;
-  white-space: normal;
-  gap: 9px;
-  height: auto;
-  border-radius: 7px;
-  padding: 6px 9px;
-  font-size: 12.5px;
-}
-.storyList button b {
-  font: 11px Consolas;
-  color: var(--dim);
-}
-.storyList button span {
-  flex: 1;
-}
-.storyList button svg {
-  width: 13px;
-  opacity: 0.45;
-}
-.storyList button[aria-pressed="true"],
-.storyList button[aria-pressed="true"] b {
-  color: var(--focus);
-  font-weight: 600;
-  background: var(--tint);
-}
-.flowCard,
-.nearAnswer {
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  background: var(--background);
-  box-shadow: 0 3px 12px #19324909;
-  overflow: hidden;
-}
-.flowCard.following,
-.nearAnswer {
-  border-color: var(--fine);
-}
-.flowHeading {
-  font-size: 12px;
-  color: var(--focus);
-  font-weight: 600;
-  background: var(--tint);
-  border-radius: 0;
-  padding: 9px 12px;
-}
-.flowCard p {
-  margin: 10px 13px;
-  line-height: 1.65;
-  font-size: 12.5px;
-  user-select: text;
-}
-.causal {
-  padding: 2px 12px 12px;
-}
-.causal button {
-  border: 1px solid var(--rule);
-  align-items: flex-start;
-  gap: 10px;
-  padding: 9px 10px;
-  line-height: 1.5;
-}
-.causal button i {
-  flex: none;
-  margin-top: 5px;
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid var(--dim);
-  border-radius: 50%;
-}
-.causal button small,
-.causal button span {
-  display: block;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
-.causal button small {
-  font:
-    11.5px/1.6 Consolas,
-    monospace;
-  color: var(--dim);
-}
-.causal button span {
-  margin-top: 4px;
-  line-height: 1.6;
-}
-.causal button[aria-pressed="true"] {
-  border-color: var(--focus);
-  color: var(--focus);
-  background: var(--tint);
-}
-.causal button[aria-pressed="true"] i {
-  background: var(--focus);
-  border-color: var(--focus);
-  box-shadow: 0 0 0 3px var(--fine);
-}
-.edge {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  color: var(--dim);
-  font-size: 11px;
-  line-height: 1.45;
-  margin-left: 7px;
-  padding: 4px 0;
-  overflow-wrap: anywhere;
-}
-.edge svg {
-  height: 18px;
-  flex: none;
-}
-.risk,
-.planning {
-  display: flex;
-  gap: 9px;
-  align-items: flex-start;
-  padding: 12px;
-  line-height: 1.6;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.risk {
-  background: var(--chrome);
-  border-top: 1px solid var(--rule);
-}
-.risk strong {
-  display: block;
-  margin-bottom: 3px;
-}
-.risk svg,
-.planning svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--focus);
-}
-.nearAnswer {
-  padding: 13px;
-  margin-bottom: 12px;
-  font-size: 13px;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  user-select: text;
-}
-.nearAnswer strong {
-  display: block;
-  color: var(--focus);
-  margin-bottom: 6px;
-  font-size: 12px;
-}
-.nearAnswer button {
-  float: right;
-}
 .line.guideFocus {
   box-shadow: inset 3px 0 var(--focus);
   background: var(--tint);
@@ -1339,229 +1126,11 @@ aside.ai {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ai .messages[hidden] {
-  display: none;
-}
 .ai .hint {
   padding: 4px 10px 8px;
 }
-@media (max-height: 800px) {
-  .ai .composer textarea {
-    height: 52px;
-    min-height: 38px;
-  }
-  .guideScroll {
-    padding: 9px;
-  }
-  .flowCard p {
-    font-size: 12px;
-  }
-  .ai .hint {
-    display: none;
-  }
-}
-.guideScroll {
-  overflow-x: hidden;
-  max-width: 100%;
-}
-.guideScroll .flowCard {
-  min-width: 0;
-  width: auto;
-  padding: 0;
-}
 .ai .composer textarea {
   height: 48px;
-}
-.storyPicker {
-  width: 100%;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  font-size: 12px;
-  color: var(--focus);
-  font-weight: 600;
-  padding: 8px 4px;
-  text-align: left;
-  white-space: normal;
-}
-.storyPicker svg {
-  flex: none;
-}
-.withFloat {
-  display: flex;
-  flex-direction: column;
-  background: linear-gradient(180deg, var(--background), var(--chrome));
-  overflow: hidden;
-}
-.withFloat .patchTitle {
-  font-size: 14px;
-}
-.withFloat .scopeHint {
-  margin-bottom: 2px;
-}
-.floatLane {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: flex-start;
-  position: relative;
-  padding-top: 6px;
-}
-.floatGuide {
-  margin-block: auto;
-  max-height: 100%;
-  overflow: auto;
-  scrollbar-width: thin;
-  min-width: 0;
-  flex: 1;
-  background: var(--background);
-  border: 1px solid var(--fine);
-  box-shadow:
-    0 7px 22px #162b3e0e,
-    0 2px 5px #11253b0b;
-  border-radius: 13px;
-  animation: guideIn 0.17s ease-out;
-}
-@keyframes guideIn {
-  from {
-    opacity: 0.25;
-    transform: translateX(-5px);
-  }
-}
-.floatHead,
-.floatNav,
-.miniChain {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.floatHead {
-  padding: 9px 12px;
-  background: var(--tint);
-  color: var(--focus);
-  font-size: 12px;
-}
-.floatHead span {
-  font:
-    11.5px Consolas,
-    monospace;
-  text-align: right;
-  margin-left: auto;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  flex: 1;
-}
-.floatHead button,
-.floatNav button {
-  padding: 3px;
-  height: auto;
-  color: inherit;
-  font-size: 12px;
-}
-.miniChain {
-  padding: 14px 16px 12px;
-  gap: 4px;
-}
-.miniChain button {
-  width: 22px;
-  height: 22px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  font: 12px Consolas;
-  padding: 0;
-  border: 1px solid var(--rule);
-  color: var(--dim);
-}
-.miniChain button[aria-pressed="true"] {
-  background: var(--focus);
-  color: var(--background);
-  box-shadow: 0 0 0 3px var(--tint);
-}
-.lineEdge {
-  height: 1px;
-  background: var(--fine);
-  flex: 1;
-}
-.closeFlow {
-  padding: 2px 14px 14px;
-}
-.closeFlow button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  text-align: left;
-  white-space: normal;
-  font-size: 12px;
-  gap: 5px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  padding: 7px 9px;
-  height: auto;
-}
-.closeFlow button[aria-pressed="true"] {
-  font-weight: 650;
-  color: var(--focus);
-  background: var(--tint);
-  border-color: var(--fine);
-}
-.closeFlow small {
-  font: 11.5px Consolas;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  max-width: 50%;
-}
-.stepReason,
-.spokenAnswer {
-  user-select: text;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 1.7;
-}
-.stepReason {
-  border-left: 2px solid var(--fine);
-  margin: 6px 0 2px 13px;
-  padding-left: 11px;
-}
-.spokenAnswer {
-  white-space: pre-wrap;
-  padding: 12px 14px;
-}
-.floatNav {
-  border-top: 1px solid var(--rule);
-  color: var(--dim);
-  padding: 8px 12px;
-}
-.floatNav button:last-child {
-  font-weight: 600;
-  color: var(--focus);
-}
-.edgeBadge {
-  pointer-events: auto;
-  background: var(--focus);
-  font-size: 11px;
-  z-index: 12;
-}
-@media (max-height: 740px) {
-  .withFloat .patchTitle,
-  .withFloat .scopeHint {
-    display: none;
-  }
-  .guideScroll {
-    padding: 6px 10px;
-  }
-  .floatLane {
-    padding-top: 2px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .floatGuide {
-    animation: none;
-  }
 }
 @media (max-width: 1150px) {
   aside.ai {
@@ -1576,11 +1145,7 @@ aside.ai {
     width: clamp(372px, var(--right, 27vw), min(41vw, 600px));
   }
 }
-@media (min-height: 850px) {
-  .floatLane .floatGuide {
-    margin: 8px 0 auto;
-  }
-}
+
 @media (max-height: 860px) {
   .ai .composer {
     margin-top: 4px;
@@ -1812,4 +1377,24 @@ aside.ai {
 .timeNode:focus-visible rect {
   stroke: var(--foreground);
   stroke-width: 2px;
+}
+
+.focusAnswer {
+  position: fixed;
+  z-index: 23;
+  padding: 15px;
+  max-width: min(390px, 46vw);
+  max-height: 205px;
+  overflow: auto;
+  white-space: pre-wrap;
+  text-align: left;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--focus);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #10203327;
+  line-height: 1.65;
+}
+.ai[hidden] {
+  display: none;
 }

@@ -46,7 +46,6 @@ export function usePush({ enabled, busy, stop, start, show, scope }) {
       const x = latest.current;
       if (!x.enabled || x.busy) return fail(x.busy ? "正在回答，请稍候" : "当前代码尚未就绪");
       x.stop();
-      x.show();
       const t = (current = { chunks: [], n: 0 });
       clearTimeout(timer);
       set("正在连接麦克风");
@@ -106,6 +105,7 @@ export function usePush({ enabled, busy, stop, start, show, scope }) {
         if (t !== current) return;
         if (!v.text) return fail("没有听清，请重试");
         cancel();
+        latest.current.show();
         latest.current.start(v.score < 0.16 ? "verify" : "push", v.text);
       } catch {
         if (current === t) fail("无法识别这句话，请重试");

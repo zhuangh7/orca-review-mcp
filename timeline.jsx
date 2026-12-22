@@ -1,8 +1,8 @@
 import { sceneOf, wire } from "./graph.mjs";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Workflow, ChevronDown, ChevronUp, ArrowRight, ArrowLeft } from "lucide-react";
 import { resolveSpeech, reference, trace } from "./timeline-model.mjs";
-export function useTimeline({ guide, files, docs, idx, jump, Target, Right, journey, send, now }) {
+export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
   const [mode, Mode] = useState("");
   const [history, History] = useState([]),
     [selection, Select] = useState(null),
@@ -13,10 +13,7 @@ export function useTimeline({ guide, files, docs, idx, jump, Target, Right, jour
     Open(true);
     Mode("");
   }, [now]);
-  const scenes = useMemo(
-    () => [...history, ...(guide?.stories || []).map((s, i) => sceneOf(s, "base" + i))],
-    [guide, history],
-  );
+  const scenes = history;
   const scene =
     scenes.find((s) => s.index === selection?.index) ||
     scenes.find((s) => s.nodes.some((n) => n.i === idx)) ||
@@ -24,21 +21,16 @@ export function useTimeline({ guide, files, docs, idx, jump, Target, Right, jour
   const node =
     scene?.nodes.find((x) => scene.index === selection?.index && x.id === selection.id) ||
     (scene?.focus.i === idx ? scene.focus : scene?.nodes.find((x) => x.i === idx) || scene?.focus);
-  useEffect(() => {
-    journey.onStep.current = (i, n) => {
-      Mode("");
-      Select({ index: "base" + i, id: "n" + n.order });
-    };
-    return () => {
-      journey.onStep.current = null;
-    };
-  }, [journey.onStep]);
   function update(result, answer) {
     const next = sceneOf(result.stories[0], crypto.randomUUID());
-    next.follow = true;
+    next.follow = history.length > 0;
     next.dropped = result.dropped;
-    History((h) => [next, ...h.slice(0, 2)]);
-    choose(next, next.focus);
+    if (next.nodes.length > 1) History((h) => [next, ...h.slice(0, 2)]);
+    if (next.nodes.length === 1) {
+      jump(next.focus.i);
+      Target({ i: next.focus.i, line: next.focus.line, old: next.focus.old });
+      Open(false);
+    } else choose(next, next.focus);
     journey.explain(answer, next.focus.line, next.focus.file, next.focus.old);
   }
   const choose = (s, x, direction = "") => {
@@ -175,7 +167,7 @@ export function useTimeline({ guide, files, docs, idx, jump, Target, Right, jour
             ))}
           </div>
         )}
-        <small>AI 推演{(scene.dropped || guide?.dropped) > 0 ? " · 已略过未匹配节点" : ""}</small>
+        <small>AI 推演{scene.dropped > 0 ? " · 已略过未匹配节点" : ""}</small>
       </div>
       {opened && (
         <>

@@ -1,7 +1,6 @@
 import { ground, follow, unpack } from "./graph.mjs";
 import { useTimeline } from "./timeline";
 import { useJourney } from "./journey";
-import { analyze } from "./guide";
 import { Voice, number } from "./voice";
 import React, { useState as state, useEffect as effect, useRef as ref, useMemo } from "react";
 import { createRoot } from "react-dom/client";
@@ -71,7 +70,7 @@ function App() {
     [left, Left] = state(true),
     [query, S] = state(""),
     [seen, K] = state([]),
-    [right, Right] = state(true),
+    [right, Right] = state(false),
     positions = ref({});
   const [target, Target] = state(null),
     [miss, Miss] = state(false),
@@ -270,6 +269,7 @@ function App() {
   async function open(t, r = "work", auto = false) {
     if (!t || lock.current) return;
     const g = ++gen.current;
+    Right(false);
     Repo(false);
     Paths(null);
     Problem("");
@@ -326,16 +326,7 @@ function App() {
         d.files.findIndex((x) => x.path === t.link?.file),
       );
       I(first);
-      if (d.files.length) {
-        await get(first, d, g);
-        if (g !== gen.current) return;
-        let i = 0;
-        async function preload() {
-          while (i < Math.min(12, d.files.length) && g === gen.current) await get(i++, d, g);
-        }
-        preload();
-        preload();
-      }
+      if (d.files.length) await get(first, d, g);
     } catch (e) {
       if (g === gen.current) {
         E(error(e));
@@ -386,40 +377,6 @@ function App() {
   effect(() => {
     if (chatBox.current) chatBox.current.scrollTop = chatBox.current.scrollHeight;
   }, [chat, thinking]);
-  effect(() => {
-    if (
-      tree?.link ||
-      !data.now ||
-      mode !== "caller" ||
-      !api.recall ||
-      !files.length ||
-      Object.keys(docs).length !== files.length ||
-      chat.length ||
-      checked.current === data.now
-    )
-      return;
-    checked.current = data.now;
-    const g = gen.current;
-    api
-      .recall(data.now)
-      .then((r) => {
-        if (r?.answer && g === gen.current && !lock.current)
-          H((a) =>
-            a.length
-              ? a
-              : [
-                  {
-                    question: askAll,
-                    file: "整组变更",
-                    answer: r.answer,
-                    scope: files.length + " 个文件 · 已核对快照",
-                    refs: [],
-                  },
-                ],
-          );
-      })
-      .catch(() => {});
-  }, [docs, data, chat]);
   const locations = (answer) => {
     const out = [];
     for (const m of answer.matchAll(/([\w.-]+\.[\w]+)(?:\s*[:：#]\s*L?|\s+L)(\d+)\b/g)) {
@@ -480,7 +437,12 @@ function App() {
     lock.current = true;
     Q("整理变更上下文");
     M(null);
-    const row = { ai, question, refs, file: all ? "整组变更" : diagram?.node.file || f.path };
+    const row = {
+      ai,
+      question: question.replace(/（关注位置 .*）$/, ""),
+      refs,
+      file: all ? "整组变更" : diagram?.node.file || f.path,
+    };
     const history = chat
       .filter((x) => x.answer)
       .slice(-5)
@@ -508,7 +470,7 @@ function App() {
         ...new Set([
           diagram?.node.i ?? idx,
           ...refs.map((p) => items.findIndex((x) => x.path === p.file || x.oldPath === p.file)),
-          ...(tree.link && !all && mode === "caller" ? [] : files.map((_, i) => i)),
+          ...(all ? files.map((_, i) => i) : []),
         ]),
       ]
         .filter((i) => i >= 0)
@@ -556,18 +518,9 @@ function App() {
           : partial
             ? "部分上下文 · 最多 " + ids.length + " / " + files.length + " 文件"
             : ids.length + " 个文件的差异";
-      const contextHint = diagram
-        ? ""
-        : journey.here
-          ? "当前审查主线：" +
-            journey.story.title +
-            "。步骤：" +
-            journey.story.steps.map((t) => t.label + " " + t.file + ":" + t.line).join(" → ") +
-            "。当前关注：" +
-            journey.node.label +
-            "。这些是待核实的导览。"
-          : "";
-      const redraw = spoken || (!all && /画|图示|调用链|依赖关系|时序图/.test(question));
+      const redraw = !all && (spoken || /画|图示|调用链|依赖关系|时序图/.test(question));
+      const intent =
+        "以审查者的问题和当前代码为准，沿其思路回答，不制定大纲，不转移议题。优先查证与问题直接相关的调用者、原实现、判断条件和实际影响，区分必要条件和充分条件，静态推断与实测分开。";
       const mapping = files
         .map((x, i) => "@" + i + " " + x.path)
         .join("\n")
@@ -582,7 +535,6 @@ function App() {
         previous: all ? [] : history,
         selection: [
           ...refs.map((x) => x.ref),
-          ...(contextHint ? [contextHint] : []),
           ...(redraw &&
           timeline.context &&
           !diagram &&
@@ -592,13 +544,8 @@ function App() {
             : []),
         ],
         diff: snippets.join("\n").slice(0, 71000),
-        question: redraw ? question + "\n" + follow : question,
+        question: question + "\n" + intent + (redraw ? follow : ""),
       });
-      if (tree.link && !tree.link.desktop && mode === "caller" && planning) {
-        Q("问题已保留，主线梳理完成后自动提交");
-        await preparing.current;
-        if (lock.current === "stop") throw Error("已停止");
-      }
       Q(ai + " 正在审查");
       let answer = await api.ask(data.now, prompt, all && !partial, mode);
       let updated = false;
@@ -613,18 +560,13 @@ function App() {
             updated = true;
           }
         }
-        if (!updated && live()) answer += "（未核实新的源码节点，保留原图。）";
+        if (parsed.graph && !updated && live()) answer += "（图中没有可核实的源码位置。）";
       }
 
       H((a) => [...a.slice(0, -1), { ...row, answer, scope }]);
-      if (!spoken && !updated) {
-        if (all) journey.H(true);
-        else journey.explain(answer, refs[0]?.start || journey.point?.line, row.file);
-      }
       return updated && spoken ? { spoken: answer } : answer;
     } catch (e) {
       H((a) => [...a.slice(0, -1), { ...row, fail: error(e) }]);
-      journey.explain(error(e));
     } finally {
       lock.current = false;
       Q("");
@@ -699,10 +641,9 @@ function App() {
       const result = await send(raw, [graphFocus], false, true, null, live);
       return result?.spoken || result;
     }
-    const sequence = timeline.command(raw, live);
+    const sequence =
+      !quote(code.current, f)?.length && !quotes.length && timeline.command(raw, live);
     if (sequence) return sequence;
-    const guided = journey.command(v);
-    if (guided) return guided;
     if (v === "第一处变更") {
       const l = code.current?.querySelector(".insert");
       if (l) l.scrollIntoView({ block: "center" });
@@ -801,23 +742,7 @@ function App() {
       journey.focus.current ||
       visible.find((x) => x.classList.contains("guideFocus")) ||
       visible[Math.floor(visible.length / 2)];
-    const test = /条件|分支|这个if|判断/.test(v)
-      ? /\b(?:if|else|case|switch)\b/
-      : /字段|属性|成员/.test(v)
-        ? /^[^()]*\b[A-Za-z_]\w*\s*(?:[;=:]|$)/
-        : null;
-    const candidates = test
-      ? visible.filter((el) => test.test(el.querySelector("code")?.textContent.trim()))
-      : [];
-    const distance = (el) =>
-      Math.abs(el.getBoundingClientRect().top - (primary?.getBoundingClientRect().top || 0)) +
-      (el.classList.contains("insert") ? 0 : 80);
-    const center =
-      primary && test?.test(primary.querySelector("code")?.textContent)
-        ? primary
-        : candidates.sort((a, b) => distance(a) - distance(b))[0] || primary;
-    if (center && !selected?.length && !quotes.length && center !== primary)
-      center.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const center = primary;
     const n = Number(
         selected?.[0]?.start || quotes[0]?.start || center?.dataset.b || center?.dataset.a || 1,
       ),
@@ -839,12 +764,23 @@ function App() {
               side,
               start,
               end,
-              text: snippet,
+              text: base(f.path) + " · L" + n,
               ref: f.path + ":" + start + "-" + end + " (" + side + ")\n" + snippet,
             },
           ];
     const answer = await send(
-      raw + "（重点位置 " + f.path + ":" + n + "）",
+      raw +
+        "（关注位置 " +
+        refs[0].file +
+        ":" +
+        n +
+        "，" +
+        (selected?.length || quotes.length
+          ? "已选代码"
+          : journey.focus.current
+            ? "手动定位"
+            : "当前视口参考") +
+        "）",
       refs,
       false,
       true,
@@ -865,73 +801,8 @@ function App() {
     journey.explain(answer.replace(/^定位[：:].*$/m, ""), m ? Number(m[2]) : n, dest);
     return answer.replace(/^定位[：:].*$/m, "");
   }
-  const preparing = ref(null);
-  const [guide, Guide] = state(null),
-    [progress, Progress] = state(""),
-    [retry, Retry] = state(0),
-    [guideError, GuideError] = state(""),
-    [planning, Planning] = state(false);
-  effect(() => {
-    if (!data.now || !files.length || !ready) return;
-    let live = true;
-    const active = () => live && version.current === v;
-    const v = version.current;
-    Guide(null);
-    GuideError("");
-    Planning(true);
-    preparing.current = analyze(
-      data,
-      get,
-      active,
-      (s) => {
-        if (active()) Progress(s);
-      },
-      verify,
-      ai,
-    )
-      .then((g) => {
-        if (active() && g) Guide(g);
-      })
-      .catch((e) => {
-        if (active()) GuideError(error(e));
-      })
-      .finally(() => {
-        if (active()) Planning(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [data.now, retry, ready]);
-  const journey = useJourney({
-    guide,
-    f,
-    idx,
-    doc,
-    code,
-    jump,
-    Target,
-    Right,
-    progress,
-    planning,
-    guideError,
-    retry: () => Retry((x) => x + 1),
-    chat,
-    thinking,
-    data,
-    ready,
-  });
-  const timeline = useTimeline({
-    guide,
-    files: items,
-    docs,
-    idx,
-    jump,
-    Target,
-    Right,
-    journey,
-    send,
-    now: data.now,
-  });
+  const journey = useJourney({ f, idx, doc, code, Right, now: data.now });
+  const timeline = useTimeline({ idx, jump, Target, Right, journey, send, now: data.now });
   const refresh = () => {
     if (!tree || lock.current) return;
     if (tree.link) return open(tree, rev);
@@ -1257,24 +1128,14 @@ function App() {
             busy={!!thinking}
             last={chat.findLast((x) => x.answer)?.answer}
           />
-          {journey.content}
           {right && journey.tip}
-          <div hidden={!journey.history} className="messages" ref={chatBox}>
+          <div className="messages" ref={chatBox}>
             {!chat.length && (
               <div className="intro">
-                <strong>从一段代码开始</strong>
+                <strong>从你关心的地方开始</strong>
                 <p>
-                  选中文字后右键添加到聊天。直接输入问题时关联当前文件。需要跨文件检查时，可让 AI
-                  查找实现和调用方。
+                  选一段代码或点击某一行，按住空格说出你的问题。松开后，AI 会沿着这段代码查找依据。
                 </p>
-                {["解释当前文件的核心改动", "哪些边界条件可能出错？", "建议补哪些回归测试？"].map(
-                  (t) => (
-                    <B key={t} disabled={!ready || !f} onClick={() => send(t)}>
-                      {t}
-                      <ArrowRight />
-                    </B>
-                  ),
-                )}
               </div>
             )}
             {chat.map((x, k) => (

@@ -12,7 +12,6 @@ contextBridge.exposeInMainWorld("review", {
   },
   ...Object.fromEntries(
     [
-      "guideCache",
       "voice",
       "repo",
       "branch",
