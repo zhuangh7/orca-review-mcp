@@ -515,3 +515,77 @@ svg.citationWire {
 .layout .grip {
   width: 7px;
 }
+.layout .menu,
+main > .menu {
+  z-index: 100;
+  max-height: calc(100vh - 12px);
+  overflow: auto;
+  box-shadow: 0 6px 25px #121b3526;
+}
+.ai .composer .liveRefs {
+  background: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  margin-bottom: 7px;
+  min-height: 34px;
+  gap: 7px;
+  padding: 4px 7px;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  font-size: 12px;
+  color: var(--dim);
+}
+.ai .composer .liveRefs > span {
+  font-weight: 600;
+  flex: none;
+}
+.ai .composer .liveRefs.hasSelection {
+  border-color: var(--fine);
+  background: var(--tint);
+  color: var(--focus);
+}
+.ai .liveRefs button {
+  padding: 3px;
+  flex: none;
+  border-radius: 4px;
+}
+.liveRanges {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  max-height: 66px;
+  overflow: auto;
+  font:
+    12px/20px Consolas,
+    monospace;
+}
+.liveRanges > span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  flex: none;
+}
+.ai .composer .refs {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.ai .composer .refs button {
+  padding: 4px 6px;
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.ai .composer .refs small {
+  color: var(--dim);
+}
+.ai .composer {
+  min-width: 0;
+}
+.layout > article {
+  min-width: 0;
+  min-height: 0;
+}

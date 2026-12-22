@@ -38,6 +38,14 @@ import {
 import { Explorer, Relations } from "./explorer";
 import { Reader, Tree, Grip } from "./reader";
 import { context } from "./diff";
+import { mergeRefs, selectionContext } from "./selection.mjs";
+const rangeName = (q) =>
+  (q.side === "old" ? "旧" : "新") +
+  " · " +
+  base(q.file) +
+  ":" +
+  q.start +
+  (q.end !== q.start ? "–" + q.end : "");
 const api = window.review,
   base = (x) => x.split("/").pop(),
   error = (e) => e.message.split("Error: ").at(-1);
@@ -107,6 +115,8 @@ function App() {
     else Wide(false);
     setRight(open);
   }
+  const [liveRefs, LiveRefs] = state([]);
+  const currentRefs = () => mergeRefs(code.current?.quote() || [], quotes);
   const [wide, Wide] = state(false),
     [archive, Archive] = state(null);
   const gen = ref(0),
@@ -466,7 +476,7 @@ function App() {
     M(null);
     if (q?.length) {
       Right(true);
-      U((a) => [...a, ...q]);
+      U((a) => mergeRefs(a, q));
       setTimeout(() => input.current?.focus(), 0);
     }
   };
@@ -486,7 +496,7 @@ function App() {
   };
   async function send(
     question = text,
-    refs = quotes,
+    refs = currentRefs(),
     all = false,
     spoken = false,
     diagram = null,
@@ -518,14 +528,10 @@ function App() {
         (x.plain || x.answer).slice(0, 2200),
       ]);
     H((a) => [...a, row]);
-    if (
-      !spoken &&
-      !all &&
-      question !== askAll &&
-      question !== "解释这段代码，指出具体风险和触发条件。"
-    ) {
-      V("");
+    if (!all && !diagram) {
       U([]);
+      if (!spoken && question !== askAll && question !== "解释这段代码，指出具体风险和触发条件。")
+        V("");
     }
     try {
       const ids = [
@@ -595,12 +601,12 @@ function App() {
         current: row.file,
         previous: all ? [] : history,
         selection: [
-          ...refs.map((x) => x.ref),
+          ...selectionContext(refs),
           ...(redraw &&
           timeline.context &&
           !diagram &&
           timeline.context.file === f.path &&
-          !refs.some((x) => x.ref === timeline.context.ref)
+          !refs.length
             ? [timeline.context.ref]
             : []),
         ],
@@ -691,15 +697,13 @@ function App() {
     document.addEventListener("keydown", key, true);
     return () => document.removeEventListener("keydown", key, true);
   });
-  const onMenu = ({ q, symbol, clientX, clientY }) => {
-    if (q || symbol)
-      M({
-        q,
-        symbol,
-        x: Math.min(clientX, innerWidth - 235),
-        y: Math.min(clientY, innerHeight - 220),
-      });
-  };
+  const onMenu = ({ q, symbol, clientX, clientY }) =>
+    M({
+      q,
+      symbol,
+      x: Math.max(6, Math.min(clientX, innerWidth - 235)),
+      y: Math.max(6, Math.min(clientY, innerHeight - 224)),
+    });
   async function voiceCommand(raw, live) {
     if (!f || !doc || lock.current) throw Error("请等待当前代码加载完成");
     const norm = (s) =>
@@ -820,10 +824,9 @@ function App() {
       .slice(start - 1, end)
       .join("\n")
       .slice(0, 3500);
-    const refs = selected?.length
-      ? selected
-      : quotes.length
-        ? quotes
+    const refs =
+      selected?.length || quotes.length
+        ? mergeRefs(selected || [], quotes)
         : [
             {
               file: f.path,
@@ -904,10 +907,23 @@ function App() {
   const fileList = files
     .map((x, i) => ({ ...x, i }))
     .filter((x) => x.path.toLowerCase().includes(query.toLowerCase()));
+  effect(() => {
+    if (!menu) return;
+    const close = () => M(null);
+    window.addEventListener("resize", close);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [menu]);
   return (
     <main
-      onMouseDown={(e) => {
+      onPointerDownCapture={(e) => {
         if (!e.target.closest(".menu")) M(null);
+      }}
+      onWheelCapture={(e) => {
+        if (menu && !e.target.closest(".menu")) M(null);
       }}
     >
       {evidence.overlay}
@@ -965,7 +981,7 @@ function App() {
           {dark ? <Sun /> : <Moon />}
         </B>
       </header>
-      <div className={wide ? "layout readingAnswer" : "layout"} onScrollCapture={() => M(null)}>
+      <div className={wide ? "layout readingAnswer" : "layout"}>
         {left && (
           <aside>
             <div className="bar">
@@ -1056,6 +1072,7 @@ function App() {
             code,
             jump,
             onMenu,
+            onSelection: LiveRefs,
             inspect,
             mark,
             seen: seen.includes(idx),
@@ -1267,18 +1284,46 @@ function App() {
             )}
           </div>
           <div className="composer">
-            <div className="refs">
-              {quotes.map((q, i) => (
-                <B key={i} title={q.text} onClick={() => U(quotes.filter((x) => x !== q))}>
-                  {q.side === "old" ? "旧" : "新"} · {base(q.file)}:{q.start}
-                  {q.end !== q.start ? "-" + q.end : ""}
-                  <X />
-                </B>
-              ))}
+            <div className={"liveRefs" + (liveRefs.length ? " hasSelection" : "")}>
+              <span>当前选区</span>
+              {liveRefs.length ? (
+                <>
+                  <div className="liveRanges">
+                    {liveRefs.map((q, i) => (
+                      <span key={i} title={q.text.slice(0, 800)}>
+                        {rangeName(q)}
+                      </span>
+                    ))}
+                  </div>
+                  <button title="固定到本次提问" onClick={() => cite(liveRefs)}>
+                    固定
+                  </button>
+                  <button title="清除当前选区" onClick={() => code.current?.clear()}>
+                    <X />
+                  </button>
+                </>
+              ) : (
+                <small>单击选中变更段，拖动选取代码</small>
+              )}
             </div>
+            {!!quotes.length && (
+              <div className="refs">
+                <small>已固定 {quotes.length}</small>
+                {quotes.map((q, i) => (
+                  <B
+                    key={i}
+                    title={"移除引用 · " + q.text.slice(0, 600)}
+                    onClick={() => U(quotes.filter((x) => x !== q))}
+                  >
+                    {rangeName(q)}
+                    <X />
+                  </B>
+                ))}
+              </div>
+            )}
             <textarea
               ref={input}
-              placeholder={quotes.length ? "问问这段代码…" : "询问 " + ai + "…"}
+              placeholder={quotes.length || liveRefs.length ? "问问这段代码…" : "询问 " + ai + "…"}
               value={text}
               onChange={(e) => V(e.target.value)}
               onKeyDown={(e) => {
@@ -1291,7 +1336,11 @@ function App() {
             <div>
               <small>
                 {f
-                  ? base(f.path) + " · " + (quotes.length ? quotes.length + " 段引用" : "当前文件")
+                  ? base(f.path) +
+                    " · " +
+                    (liveRefs.length || quotes.length
+                      ? mergeRefs(liveRefs, quotes).length + " 段引用"
+                      : "当前文件")
                   : "等待变更"}
               </small>
               <span className="grow" />
@@ -1309,7 +1358,7 @@ function App() {
                 <B
                   title="发送"
                   className="primary"
-                  disabled={!ready || !f || (!text.trim() && !quotes.length)}
+                  disabled={!ready || !f || (!text.trim() && !quotes.length && !liveRefs.length)}
                   onClick={() => send()}
                 >
                   <ArrowUp />
@@ -1321,7 +1370,23 @@ function App() {
         </aside>
       </div>
       {menu && (
-        <div className="menu" style={{ left: menu.x, top: menu.y }}>
+        <div
+          role="menu"
+          onContextMenu={(e) => e.preventDefault()}
+          className="menu"
+          style={{ left: menu.x, top: menu.y }}
+        >
+          {!menu.symbol && !menu.q && (
+            <B
+              onClick={() => {
+                M(null);
+                code.current?.find();
+              }}
+            >
+              <Search />
+              查找<small>Ctrl+F</small>
+            </B>
+          )}
           {menu.symbol && (
             <>
               <B onClick={() => inspect(menu.symbol)}>
@@ -1340,7 +1405,9 @@ function App() {
               </B>
               <B
                 disabled={!!thinking || !ready}
-                onClick={() => send("解释这段代码，指出具体风险和触发条件。", menu.q)}
+                onClick={() =>
+                  send("解释这段代码，指出具体风险和触发条件。", mergeRefs(menu.q, quotes))
+                }
               >
                 <Code2 />
                 直接解释选区

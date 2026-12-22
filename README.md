@@ -20,6 +20,8 @@ Opening a review does not keep the model in a polling loop. While preparing a fo
 
 The local bundle uses Monaco Editor and its editor worker from the Orca checkout. The default unified view maps each model line to its original or modified source line. **双栏** uses the native Monaco diff editor. **仅变更** collapses unchanged regions. **修改前** and **修改后** open individual revisions. The editor is read-only.
 
+Click a changed line to select its contiguous diff block. Drag to select an exact range instead. The composer keeps **当前选区** separate from **已固定**. Right-click and choose **添加到聊天**, press Ctrl+L or use **固定** to pin a range for the next question. Pins survive file switches. Clearing the live selection leaves pins intact. A regular typed or spoken question includes the current range and pins once each. Oversized selections send excerpts with their source ranges.
+
 Double-click an identifier to highlight exact spellings in the current file. Ctrl+L quotes the selection for review. Ctrl+F opens a floating find field using the selection. Toggle case sensitivity or whole words, move between individual matches with Enter and Shift+Enter or F3 and Shift+F3, and dismiss with Escape. Ctrl+G jumps to a line. Use F7 and Shift+F7 for changes.
 
 The overview beside the scrollbar maps changes and search results to the rendered lines. Click a change marker to jump to it or drag the adjacent thumb for continuous scrolling.
@@ -134,7 +136,7 @@ Nodes are checked against source lines. Relocation requires a unique matching ex
 
 Windows speech uses System.Speech and installed zh-CN speech recognition and synthesis. Recognition runs locally. Submitted questions, source context and file names may be sent to the configured model.
 
-Run `node --test test-timeline.mjs test-answer.mjs test-evidence.mjs` in this repository to test source verification, branching, node removal and navigation with synthetic inputs.
+Run `node --test test-timeline.mjs test-answer.mjs test-evidence.mjs test-selection.mjs` in this repository to test source verification, branching, node removal and navigation with synthetic inputs.
 
 
 ### Optional Windows MCP client

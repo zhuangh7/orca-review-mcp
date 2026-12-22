@@ -200,6 +200,11 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
     const target = locate(point);
     if (!target) return false;
     clearTimeout(settle);
+    if (select) {
+      clearTimeout(clickTimer);
+      clearHunk();
+      events.current.selection([]);
+    }
     requested = point;
     const { pane, num } = target;
     active = pane;
@@ -208,7 +213,7 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
       manual = { line: point.line, old: point.old };
     }
     if (point.link) pane.ed.focus();
-    root.layout();
+    root.layout({ width: container.clientWidth, height: container.clientHeight });
     pane.ed.revealLineInCenter(num, monaco.editor.ScrollType.Immediate);
     pane.ed.render(true);
     highlight?.clear();
@@ -288,6 +293,7 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
     };
   }
   function quote() {
+    if (whole?.length) return whole;
     const { ed, map } = active;
     const parts = ed.getSelections()?.flatMap((s) => selectionParts(ed.getModel(), s, map, f));
     return parts?.length ? parts : undefined;
@@ -315,7 +321,7 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
     const line = ranges.some((r) => r.startLineNumber <= cursor && cursor <= r.endLineNumber)
       ? cursor
       : middle && Math.round((middle.startLineNumber + middle.endLineNumber) / 2);
-    root.layout();
+    root.layout({ width: container.clientWidth, height: container.clientHeight });
     clearTimeout(settle);
     if (!line) return;
     const align = () => {
@@ -344,6 +350,153 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
       signal();
     });
   };
+  // Native text selection owns drags and multi-clicks. A stationary release
+  // on a change selects the hunk only after Monaco finishes handling the click.
+  let down = null,
+    whole = null,
+    publishTimer,
+    clickTimer,
+    selecting = false;
+  const highlights = panes.map((p) => p.ed.createDecorationsCollection());
+  function clearHunk() {
+    if (!whole) return;
+    whole = null;
+    for (const h of highlights) h.clear();
+  }
+  function publish() {
+    clearTimeout(publishTimer);
+    if (!disposed) events.current.selection(quote() || []);
+  }
+  function selectGroup(pane, number) {
+    const group = pane.map[number - 1]?.group;
+    if (group == null) return false;
+    const ranges = [];
+    for (const p of panes) {
+      const first = p.map.findIndex((r) => r.group === group);
+      if (first < 0) continue;
+      let last = first;
+      while (p.map[last + 1]?.group === group) last++;
+      const model = p.ed.getModel();
+      const range = new monaco.Range(first + 1, 1, last + 1, model.getLineMaxColumn(last + 1));
+      ranges.push({ p, range });
+    }
+    const selected = ranges.find((x) => x.p === pane);
+    if (!selected) return false;
+    clearHunk();
+    active = pane;
+    selecting = true;
+    try {
+      pane.ed.setSelection(selected.range);
+      for (const { p, range } of ranges)
+        highlights[panes.indexOf(p)].set([
+          { range, options: { isWholeLine: true, className: "selectedHunk" } },
+        ]);
+      whole = ranges.flatMap(({ p, range }) => selectionParts(p.ed.getModel(), range, p.map, f));
+      manual = rowPoint(pane.map[number - 1]);
+      events.current.at(group);
+    } finally {
+      selecting = false;
+    }
+    publish();
+    signal();
+    return true;
+  }
+  function atMouse(e) {
+    if (
+      e.target.closest(
+        ".find-widget,.quick-input-widget,.monaco-scrollable-element > .scrollbar,.suggest-widget,.sticky-widget",
+      )
+    )
+      return;
+    const pane = panes.find((p) => p.ed.getDomNode().contains(e.target));
+    if (!pane) return;
+    const t = pane.ed.getTargetAtClientPoint(e.clientX, e.clientY);
+    if (!t?.position) return;
+    const type = monaco.editor.MouseTargetType;
+    if (
+      ![
+        type.CONTENT_TEXT,
+        type.CONTENT_EMPTY,
+        type.GUTTER_LINE_NUMBERS,
+        type.GUTTER_LINE_DECORATIONS,
+      ].includes(t.type)
+    )
+      return;
+    if (e.target.closest(".codicon-folding-expanded,.codicon-folding-collapsed")) return;
+    return { pane, pos: t.position };
+  }
+  function press(e) {
+    clearTimeout(clickTimer);
+    down = null;
+    const hit = atMouse(e);
+    if (!hit) return;
+    if (e.button === 2) {
+      // Do not let a context click collapse the user's selection.
+      e.stopPropagation();
+      return;
+    }
+    if (e.button !== 0 || e.detail !== 1 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)
+      return;
+    down = { ...hit, x: e.clientX, y: e.clientY };
+  }
+  function drag(e) {
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 3) down = null;
+  }
+  function release(e) {
+    const start = down;
+    down = null;
+    if (!start || e.button !== 0 || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 3)
+      return;
+    const hit = atMouse(e);
+    if (!hit || start.pane !== hit.pane || start.pos.lineNumber !== hit.pos.lineNumber) return;
+    const n = hit.pos.lineNumber;
+    if (hit.pane.map[n - 1]?.group == null) return;
+    clickTimer = setTimeout(() => {
+      if (!disposed) selectGroup(hit.pane, n);
+    }, 85);
+  }
+  function context(e) {
+    const hit = atMouse(e);
+    if (!hit) return;
+    clearTimeout(clickTimer);
+    e.preventDefault();
+    e.stopPropagation();
+    const { pane, pos } = hit;
+    active = pane;
+    const n = pos.lineNumber;
+    const inside = whole
+      ? pane.map[n - 1]?.group != null &&
+        highlights[panes.indexOf(pane)].getRanges().some((r) => r.containsPosition(pos))
+      : pane.ed.getSelections().some((r) => !r.isEmpty() && r.containsPosition(pos));
+    if (!inside) {
+      clearHunk();
+      if (!selectGroup(pane, n)) {
+        pane.ed.setPosition(pos);
+        manual = rowPoint(pane.map[n - 1]);
+        publish();
+      }
+    }
+    const model = pane.ed.getModel();
+    const q =
+      quote() ||
+      selectionParts(model, new monaco.Range(n, 1, n, model.getLineMaxColumn(n)), pane.map, f);
+    events.current.menu({
+      clientX: e.clientX,
+      clientY: e.clientY,
+      symbol: pointAt(pos),
+      q: q.length ? q : null,
+    });
+  }
+  for (const [name, handler] of Object.entries({
+    mousedown: press,
+    mousemove: drag,
+    mouseup: release,
+    contextmenu: context,
+  })) {
+    container.addEventListener(name, handler, true);
+    subs.push({ dispose: () => container.removeEventListener(name, handler, true) });
+  }
+
   for (const pane of panes) {
     const { ed, map } = pane;
     subs.push(
@@ -352,6 +505,13 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
       }),
       ed.onDidScrollChange(track),
       ed.onDidLayoutChange(track),
+      ed.onDidChangeCursorSelection((e) => {
+        if (selecting || disposed || (pane !== active && !ed.hasTextFocus())) return;
+        active = pane;
+        clearHunk();
+        clearTimeout(publishTimer);
+        publishTimer = setTimeout(publish, 32);
+      }),
       ed.onDidChangeCursorPosition((e) => {
         if (e.source === "mouse" || e.source === "keyboard") {
           active = pane;
@@ -368,13 +528,6 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
           e.event.preventDefault();
           events.current.inspect(pointAt(e.target.position));
         }
-      }),
-      ed.onContextMenu((e) => {
-        e.event.preventDefault();
-        if (!e.target.position) return;
-        active = pane;
-        const { clientX, clientY } = e.event.browserEvent;
-        events.current.menu({ clientX, clientY, symbol: pointAt(e.target.position), q: quote() });
       }),
     );
   }
@@ -408,7 +561,12 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
       active.ed.getAction("actions.find")?.run();
     },
     layout() {
-      root.layout();
+      root.layout({ width: container.clientWidth, height: container.clientHeight });
+    },
+    clear() {
+      clearHunk();
+      active.ed.setPosition(active.ed.getPosition());
+      publish();
     },
     wrap(on) {
       root.updateOptions({
@@ -418,6 +576,8 @@ function attach({ container, f, doc, rows, groups, view, events, wrap }) {
     },
     dispose() {
       disposed = true;
+      clearTimeout(publishTimer);
+      clearTimeout(clickTimer);
       resize.disconnect();
       clearTimeout(settle);
       clearTimeout(timer);
@@ -454,6 +614,7 @@ export function MonacoSurface({ code, f, doc, rows, groups, view, wrap, events, 
     }
     ready();
     return () => {
+      events.current.selection([]);
       initial.current = api.center();
       code.current = null;
       api.dispose();

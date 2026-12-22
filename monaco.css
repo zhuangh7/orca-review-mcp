@@ -59,3 +59,7 @@
     inset 3px 0 #478cff,
     inset -3px 0 #478cff;
 }
+.monacoHost .selectedHunk {
+  background: rgba(65, 139, 255, 0.15);
+  box-shadow: inset 3px 0 #4584fb;
+}

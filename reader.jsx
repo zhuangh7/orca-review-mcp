@@ -169,6 +169,7 @@ export function Reader({
   code,
   jump,
   onMenu,
+  onSelection,
   inspect,
   mark,
   seen,
@@ -195,7 +196,7 @@ export function Reader({
     events = useRef(),
     pending = useRef(),
     field = useRef();
-  events.current = { at: A, inspect, menu: onMenu };
+  events.current = { at: A, inspect, menu: onMenu, selection: onSelection };
   function go(i) {
     if (!groups.length) return;
     if (!code.current?.go(i)) {
