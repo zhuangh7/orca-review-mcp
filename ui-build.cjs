@@ -3,8 +3,22 @@ const es = require("esbuild"),
   p = require("path");
 const out = require("path").resolve("review/dist/review");
 fs.mkdirSync(out, { recursive: true });
-for (const f of ["repository.cjs", "index.html", "preload.cjs", "main.cjs", "package.json"])
-  fs.copyFileSync("review/" + f, p.join(out, f));
+for (const f of [
+  "timelines.json",
+  "voice.cjs",
+  "voice.ps1",
+  "repository.cjs",
+  "index.html",
+  "preload.cjs",
+  "main.cjs",
+  "package.json",
+])
+  fs.copyFileSync(
+    f === "timelines.json" && fs.existsSync("review/timelines.local.json")
+      ? "review/timelines.local.json"
+      : "review/" + f,
+    p.join(out, f),
+  );
 const css = fs.readFileSync("src/renderer/src/assets/main.css", "utf8");
 let style = "";
 for (const i of [0, 1]) {

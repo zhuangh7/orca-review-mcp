@@ -287,7 +287,9 @@ export function Reader({
   }, [shown]);
   useLayoutEffect(() => {
     if (!doc || target?.i !== idx) return;
-    const r = rows.find((x) => x.b === target.line) || rows.find((x) => x.a === target.line);
+    const r = target.old
+      ? rows.find((x) => x.a === target.line)
+      : rows.find((x) => x.b === target.line) || rows.find((x) => x.a === target.line);
     if (r) scroll(r.key);
     Miss(!r);
     Target(null);

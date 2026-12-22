@@ -15,6 +15,7 @@ const host = new RuntimeClient(
 const call = async (m, p) => (await host.call(m, p)).result;
 const server = new McpServer({ name: "orca-review", version: "3.0.0" });
 const fixed = process.argv[2] === "--scope" ? process.argv[3] : null;
+const desktop = process.argv.includes("--desktop");
 const record = new Map(),
   bg = process.argv[2] === "--check";
 if (bg) fs.mkdirSync(path.join(__dirname, "../CheckData"), { recursive: true });
@@ -23,7 +24,9 @@ const result = (v) => ({ content: [{ type: "text", text: JSON.stringify(v) }] })
 const branch = require("./branch.cjs"),
   actions = Object.create(null);
 function tool(name, description, inputSchema, fn) {
-  if (!fixed && ["review_search", "review_read", "review_reply"].includes(name)) actions[name] = fn;
+  if (desktop && ["review_reply", "review_history"].includes(name)) return;
+  if (!desktop && !fixed && ["review_search", "review_read", "review_reply"].includes(name))
+    actions[name] = fn;
   server.registerTool(
     name,
     {
@@ -38,6 +41,8 @@ function tool(name, description, inputSchema, fn) {
     },
     async (a, e) => {
       try {
+        if (desktop && ["review_read", "review_search"].includes(name))
+          a.scope = (await resolveTree(a.worktree)).id;
         const v = actions[name] ? await branch.forward(name, a, e) : await fn(a, e);
         if (bg && !fixed)
           fs.appendFileSync(
@@ -169,7 +174,7 @@ async function deliver(r, m) {
         current: q.current,
         selection: q.selection,
         files: q.files.slice(0, 1300),
-        diffPreview: q.diff.slice(0, 4000),
+        diffPreview: q.diff.slice(0, q.guide ? 90000 : 4000),
       });
     const reply = await call("agent.send", { id: r.child, text, now: false });
     if (bg)
@@ -216,6 +221,80 @@ const worktrees = async () =>
       branch: t.branch.replace(/^refs\/heads\//, ""),
       name: path.posix.basename(t.path),
     }));
+const resolveTree = async (p) => {
+  const t = (await worktrees()).find((t) => t.path === p);
+  if (!t) throw Error("Choose an exact worktree from review_list");
+  return t;
+};
+if (desktop) {
+  const revision = z
+    .string()
+    .regex(/^(work|latest|[a-f0-9]{40,64})$/)
+    .default("work");
+  tool(
+    "review_diff",
+    "List changes or read a paginated unified diff without opening a window. Use an exact registered path.",
+    {
+      worktree: z.string(),
+      revision,
+      file: z.string().optional(),
+      offset: z.number().int().nonnegative().default(0),
+    },
+    async (a) => {
+      const worktree = (await resolveTree(a.worktree)).id;
+      const id =
+        a.revision === "latest"
+          ? (await call("git.history", { worktree, refs: "head", limit: 1 })).items[0]?.id
+          : a.revision;
+      if (!id) throw Error("No commit");
+      const c =
+        id === "work"
+          ? await call("git.status", { worktree, includeLineStats: true })
+          : await call("git.commitCompare", { worktree, commitId: id });
+      const entries = c.entries;
+      if (!a.file)
+        return {
+          revision: id,
+          count: entries.length,
+          files: entries
+            .slice(a.offset, a.offset + 100)
+            .map(({ path, added, removed, status }) => ({ path, added, removed, status })),
+        };
+      const f = entries.find((x) => x.path === a.file);
+      if (!f || !safe(f.path)) throw Error("Choose a changed source file");
+      const p = { worktree, filePath: f.path, oldPath: f.oldPath };
+      const d =
+        id === "work"
+          ? await call("git.diff", { ...p, staged: false, compareAgainstHead: true })
+          : await call("git.commitDiff", {
+              ...p,
+              commitOid: c.summary.commitOid,
+              parentOid: c.summary.parentOid,
+            });
+      if (d.kind !== "text" || d.largeDiffRenderLimit) throw Error("Large or binary diff");
+      const patch = require("diff").createPatch(f.path, d.originalContent, d.modifiedContent);
+      return {
+        revision: id,
+        patch: patch.slice(a.offset, a.offset + 16000),
+        next: a.offset + 16000 < patch.length ? a.offset + 16000 : null,
+      };
+    },
+  );
+  tool(
+    "review_discussion",
+    "Retrieve two local panel turns by the review ID returned by review_show.",
+    {
+      review: z.string().regex(/^[a-f0-9]{32}$/),
+      start: z.number().int().nonnegative().default(0),
+    },
+    (a) => {
+      const file = path.join(__dirname, "../DesktopReviews", a.review + ".json");
+      if (!fs.existsSync(file)) throw Error("No discussion saved for that review");
+      const v = JSON.parse(fs.readFileSync(file, "utf8"));
+      return { ...v, total: v.turns.length, turns: v.turns.slice(a.start, a.start + 2) };
+    },
+  );
+}
 if (!fixed) {
   tool(
     "review_history",
@@ -228,7 +307,9 @@ if (!fixed) {
   );
   tool(
     "review_show",
-    "Display a remote Git diff. Returns immediately. Continue other work or end the turn. A dedicated fork handles questions. When it closes its ID returns here. Never wait or poll.",
+    desktop
+      ? "Open the Windows Review panel only when requested. Specify an exact remote worktree. Local Codex answers in the panel. Use review_discussion with the returned ID."
+      : "Display a remote Git diff. Returns immediately. Continue other work or end the turn. A dedicated fork handles questions. When it closes its ID returns here. Never wait or poll.",
     {
       worktree: z
         .string()
@@ -245,6 +326,7 @@ if (!fixed) {
       const all = await worktrees(),
         cwd = process.env.ORCA_REVIEW_CWD;
       const exact = a.worktree && a.worktree !== "default" ? a.worktree : null;
+      if (desktop && !exact) throw Error("Specify an exact worktree from review_list");
       const t = exact
         ? all.find((x) => x.path === exact)
         : cwd
@@ -293,8 +375,9 @@ if (!fixed) {
           t,
           revision,
           file: a.file,
-          caller: caller.slice(0, 48),
-          owner: { ...r, target: randomUUID() },
+          caller: desktop ? "Codex" : caller.slice(0, 48),
+          desktop,
+          owner: desktop ? undefined : { ...r, target: randomUUID() },
         }),
       };
       delete env.ELECTRON_RUN_AS_NODE;
@@ -339,7 +422,7 @@ if (!fixed) {
       return {
         status: "opened",
         review: rid,
-        route: r.sid ? "dedicated-fork" : "unbound",
+        route: desktop ? "desktop-codex" : r.sid ? "dedicated-fork" : "unbound",
         instruction: "Finish this turn now or continue other work. Never wait or poll.",
       };
     },
@@ -361,8 +444,8 @@ if (!fixed) {
     },
   );
 }
-const key = fixed ? {} : { review: id };
-const scope = (a) => fixed || session(a.review).worktree;
+const key = desktop ? { worktree: z.string() } : fixed ? {} : { review: id };
+const scope = (a) => fixed || a.scope || session(a.review).worktree;
 const safe = (p) =>
   typeof p === "string" &&
   p.length < 500 &&

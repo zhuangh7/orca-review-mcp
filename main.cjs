@@ -151,7 +151,7 @@ if (!app.requestSingleInstanceLock()) {
     } else process.on("message", receive);
     process.on("disconnect", () => {
       lifecycle("ipc-disconnect");
-      if (channel === process) {
+      if (channel === process && !linked.desktop) {
         closeLink();
         if (bg) app.quit();
       }
@@ -168,9 +168,31 @@ if (!app.requestSingleInstanceLock()) {
         throw Error("Invalid sender");
       return fn(...args);
     });
+  let planner;
+  handle("guideCache", (key, value) => {
+    if (!/^[a-f0-9]{64}$/.test(key)) throw Error("Invalid key");
+    const dir = path.join(root, "ReviewGuides"),
+      file = path.join(dir, key + ".json");
+    if (value === undefined) return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    if (typeof value !== "string" || value.length > 120000) throw Error("Invalid guide");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, value);
+  });
+  handle("timelines", () => {
+    const file = path.join(__dirname, "timelines.json");
+    if (!fs.existsSync(file) || fs.statSync(file).size > 500000) return [];
+    const scenes = JSON.parse(fs.readFileSync(file, "utf8"));
+    return Array.isArray(scenes) ? scenes : [];
+  });
+  let speech;
+  handle("voice", async (action, text) => {
+    speech ??= require("./voice.cjs")(win, bg, profile);
+    return speech(action, text);
+  });
   handle("recent", () => ({
     ...recent,
     link: linked && {
+      desktop: linked.desktop,
       legacy: linked.rid.length === 16 && !linked.migrating,
       caller: linked.caller,
       revision: linked.revision,
@@ -315,7 +337,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   handle("branch", () => forkInfo);
   handle("finish", () => {
-    if (linked && !pending) {
+    if (linked && (!pending || pending.guide)) {
       lifecycle("finish");
       win.close();
     }
@@ -338,7 +360,7 @@ if (!app.requestSingleInstanceLock()) {
   handle("ask", async (now, input, save, mode) => {
     if (scope?.now !== now || typeof input !== "string" || input.length > 115000)
       throw Error("引用内容过大或工作树已切换");
-    if (linked && mode !== "new") {
+    if (linked && !linked.desktop && mode !== "new") {
       if (detached || (!channel.connected && !linked.owner))
         throw Error("审查分支已断开，未转发给其他会话。");
       if (pending) throw Error("正在等待审查分支回复");
@@ -354,6 +376,7 @@ if (!app.requestSingleInstanceLock()) {
         pending = {
           turn,
           input,
+          guide: mode === "guide",
           resolve: (a) => {
             clearTimeout(timeout);
             resolve(a);
@@ -380,7 +403,8 @@ if (!app.requestSingleInstanceLock()) {
           input,
       );
     }
-    if (agent) throw Error("上一轮审查尚未结束");
+    const planning = mode === "guide";
+    if (planning ? planner : agent) throw Error("上一轮审查尚未结束");
     return new Promise((resolve, reject) => {
       const current = scope;
       const cfg =
@@ -391,7 +415,7 @@ if (!app.requestSingleInstanceLock()) {
         ',"--scope",' +
         JSON.stringify(scope.worktree) +
         "],tool_timeout_sec=60}";
-      const t = (agent = launch([
+      const t = launch([
         "exec",
         "-c",
         cfg,
@@ -409,7 +433,9 @@ if (!app.requestSingleInstanceLock()) {
         'model_reasoning_effort="low"',
         "--json",
         "-",
-      ]));
+      ]);
+      if (planning) planner = t;
+      else agent = t;
       let buf = "",
         answer = "",
         err = "",
@@ -438,8 +464,29 @@ if (!app.requestSingleInstanceLock()) {
       });
       t.on("close", async (code) => {
         clearTimeout(timer);
-        agent = null;
+        if (planning) planner = null;
+        else agent = null;
         if (code === 0 && answer) {
+          if (!planning && linked?.desktop)
+            try {
+              const dir = path.join(root, "DesktopReviews");
+              fs.mkdirSync(dir, { recursive: true });
+              const file = path.join(dir, linked.rid + ".json"),
+                v = fs.existsSync(file)
+                  ? JSON.parse(fs.readFileSync(file, "utf8"))
+                  : { worktree: linked.t.path, revision: linked.revision, turns: [] };
+              const q = JSON.parse(input);
+              v.turns.push({
+                file: q.current,
+                selection: q.selection,
+                question: q.question,
+                answer,
+              });
+              fs.writeFileSync(file + ".tmp", JSON.stringify(v));
+              fs.renameSync(file + ".tmp", file);
+            } catch {
+              lifecycle("discussion-write-error");
+            }
           if (save === true)
             try {
               const file = await snapshot(current);
@@ -461,6 +508,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", () => {
     scope?.repo?.stop();
     fresh?.stop();
+    planner?.kill();
     agent?.kill();
     if (linked && channel.connected) channel.send({ type: "close" });
   });
@@ -491,7 +539,17 @@ if (!app.requestSingleInstanceLock()) {
     win.on("close", () => lifecycle("window-close"));
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
-    win.webContents.session.setPermissionRequestHandler((w, p, cb) => cb(false));
+    win.webContents.session.setPermissionRequestHandler((w, p, cb, d) =>
+      cb(
+        !bg &&
+          w === win.webContents &&
+          win.isFocused() &&
+          p === "media" &&
+          d.mediaTypes?.length === 1 &&
+          d.mediaTypes[0] === "audio" &&
+          w.getURL() === require("url").pathToFileURL(path.join(__dirname, "index.html")).href,
+      ),
+    );
     win.webContents.once("did-finish-load", () => {
       if (!bg && linked && !win.isVisible()) win.showInactive();
       setTimeout(() => {
