@@ -17,7 +17,7 @@ if ($v.action -eq "speak") {
 $e=New-Object System.Speech.Recognition.SpeechRecognitionEngine([cultureinfo]"zh-CN")
 try {
  $cmd=New-Object System.Speech.Recognition.Choices
- $cmd.Add([string[]]@("下一个文件","上一个文件","下一处变更","上一处变更","下一段","上一段","返回上一处","解释这段代码","这里有什么风险","停止语音","结束语音","再读一遍","查看定义","查看调用关系","只看上游","只看下游","且看上游","且看下游","只看上游依赖","只看下游依赖","查看上游","查看下游","显示全部节点","打开时序图","看看跨流等待","等待端在等谁","谁在发布信号","双核怎么汇合","跨流等待怎么实现","下一个节点","上一个节点","收起时序图","显示双核汇合","等待数量怎么算","先从第一个需求开始看","这个文件有哪些改动","下一个需求","下一步","上一步","这个条件为什么要改","这个新增属性有什么用","我们先看第一个文件","第二个需求","第三个需求","带我看这段代码的调用方","跳到这个函数的定义","带我看这个文件的第一个函数","这段代码有什么问题","看下一处修改","第一处变更","带我看这个文件的最后一个函数"))
+ $cmd.Add([string[]]@("下一个文件","上一个文件","下一处变更","上一处变更","下一段","上一段","返回上一处","解释这段代码","这里有什么风险","停止语音","结束语音","再读一遍","查看定义","查看调用关系","只看上游","只看下游","且看上游","且看下游","只看上游依赖","只看下游依赖","查看上游","查看下游","显示全部节点","打开时序图","打开关系图","画出调用关系","为什么需要这一步","画出数据流","外出数据流","外出调用关系","外出异常分支","画出异常分支","看看跨流等待","等待端在等谁","谁在发布信号","双核怎么汇合","跨流等待怎么实现","下一个节点","上一个节点","收起时序图","显示双核汇合","等待数量怎么算","先从第一个需求开始看","这个文件有哪些改动","下一个需求","下一步","上一步","这个条件为什么要改","这个新增属性有什么用","我们先看第一个文件","第二个需求","第三个需求","带我看这段代码的调用方","跳到这个函数的定义","带我看这个文件的第一个函数","这段代码有什么问题","看下一处修改","第一处变更","带我看这个文件的最后一个函数"))
  $g=New-Object System.Speech.Recognition.GrammarBuilder
  $g.Culture=[cultureinfo]"zh-CN"
  $g.Append($cmd)
@@ -42,5 +42,5 @@ try {
   $e.SetInputToAudioStream($memory,$fmt)
  } elseif ($v.wav) { $e.SetInputToWaveFile($v.wav) } else { $e.SetInputToDefaultAudioDevice() }
  $a=$e.Recognize([timespan]::FromSeconds(10))
- if ($a) { [pscustomobject]@{text=($a.Text -replace '^且看([上下]游)$','只看$1');score=$a.Confidence;dictated=($a.Grammar -is [System.Speech.Recognition.DictationGrammar])} | ConvertTo-Json -Compress }
+ if ($a) { [pscustomobject]@{text=($a.Text -replace '^且看([上下]游)$','只看$1' -replace '^外出(数据流|调用关系|异常分支)$','画出$1');score=$a.Confidence;dictated=($a.Grammar -is [System.Speech.Recognition.DictationGrammar])} | ConvertTo-Json -Compress }
 } finally { $e.Dispose() }

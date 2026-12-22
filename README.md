@@ -101,21 +101,17 @@ For live code, the panel sends the file, selected token, line and UTF-16 column.
 
 The UI distinguishes an exact compilation database entry from inferred arguments. It flags incomplete results, including diagnostics, external files, the 600-reference cap and background indexing. A header can use inferred flags. If the symbol is in a removed line or historical diff, the viewer uses live syntax candidates without automatic navigation. If clangd is unavailable, the syntax fallback still works. The syntax scanner is bounded to 80 matching files and 500 results; the separate unbuilt pointer scan visits up to 32 files.
 
-## Guided review and dependency timelines
+## Automatic review diagrams
 
-Opening a review can automatically send a bounded sample of the patch to the configured model to build a source-linked guide. Large diffs may be summarized. Check the proposed stories against the code. While a remote guide is being generated, a follow-up can wait for the same review branch. Private guide caches live in `review/dist/ReviewGuides`.
+Open a text patch to start analysis. No project profile, diagram file or language-specific configuration is required. The current reviewer receives a bounded patch summary, asks the repository for evidence and proposes review topics. Each topic supplies roles, source snippets, directed edges and a focus. The viewer lays out the graph, including branches and joins, above the diff. Nodes can reference changed code, removed lines or other tracked files. Large patches are sampled. Binary or unreadable files cannot supply nodes.
 
-A matching timeline profile adds **依赖时序** above the diff. Follow arrows from left to right. Rows separate roles such as streams or compute engines. Dashed lines describe setup or submission constraints. Event and signal links identify synchronization points. The diagram expresses a partial order derived from the profile. Horizontal distance does not measure elapsed time, and parallel lanes do not establish concurrent execution.
+- Click a topic under **关系图**, then click a node or press Enter on it to reveal the source. Follow arrows from source to destination. Hover a connector for its relationship. Select 上游, 下游 or 全部 to trace dependencies locally.
+- Hold Space over the code, ask “画出调用关系”, release, then ask “画出异常分支”. Each substantive voice question can redraw the graph using new evidence from the same review conversation. The newest three follow-up diagrams stay available alongside the initial topics. Typed diagram requests also work. Press Escape to cancel voice input.
+- A source line and literal excerpt are required. If the suggested line is wrong, relocation requires a unique matching excerpt. Dropped nodes do not cause their neighbors to be linked. When evidence is missing the UI can keep the last diagram. Links are model interpretations, and positions do not indicate measured times or prove runtime ordering. Check branches, aliases and indirect calls against the code.
+- Windows speech input uses System.Speech with installed zh-CN speech recognition and synthesis. Audio is processed locally. The configured model may receive the recognized text, code excerpts and the initial review request automatically. Local guide caches in `review/dist/ReviewGuides` are keyed by provider and patch contents. Guides using live external files are not cached. Live worktree contents can differ from historical patches.
 
-- Select a scene and click a node or focus it and press Enter to reveal the source. Use 上游 and 下游 to trace transitive dependencies. 全部 restores the other nodes.
-- In the code pane hold Space to talk, then release to submit. Try “等待端在等谁”, “只看上游”, “双核怎么汇合” and “下一个节点”. Press Escape to cancel. Navigation commands can run locally. Questions include the focused location and adjacent evidence for the model.
-- Speech uses Windows PowerShell and System.Speech with an installed zh-CN recognizer and voice. The recognizer runs locally. Recognized questions and code can be sent to the configured model. Use headphones for spoken replies.
+Run `node --test test-timeline.mjs` in this repository to test source verification, branching, node removal and navigation with synthetic inputs.
 
-### Configure a diagram
-
-The supplied `timelines.json` covers the synthetic [C example](examples/flow.c). Include that path as a changed file in a test worktree. Run `node --test test-timeline.mjs` from this directory for the binding and traversal tests.
-
-For a private project, copy the JSON to `timelines.local.json` beside it and rebuild with `node review/ui-build.cjs` from the Orca checkout. This ignored file replaces the example at build time. Keep both the profile and the generated distribution private. Each scene uses a unique title, aliases, row labels, a caption, nodes and directed links. Each node has a unique ID, zero-based row and column, label, detail, optional speech aliases, repository-relative file path, one-based line and literal match. Links are arrays of source ID, destination ID and optional kind (`config`, `sync`, `event` or default `seq`). Use optional node `evidence` IDs for additional source context. Binding checks the changed file after the patch. If the expected line moved, only a unique literal match qualifies. Unresolved scenes stay hidden. Recheck the semantics whenever the project changes.
 
 ### Optional Windows MCP client
 

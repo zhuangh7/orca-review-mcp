@@ -39,7 +39,8 @@ export function useJourney({
     [collapsed, Fold] = useState(false);
   const [expanded, Expand] = useState(false),
     [dismissed, Dismiss] = useState(false);
-  const pinned = useRef(null),
+  const onStep = useRef(null),
+    pinned = useRef(null),
     focus = useRef(null);
   const stories = guide?.stories || [],
     story = stories[chosen],
@@ -68,6 +69,7 @@ export function useJourney({
     C(a);
     K(b);
     pinned.current = n;
+    onStep.current?.(a, n);
     jump(n.i);
     Target({ i: n.i, line: n.line, old: n.old });
     return n;
@@ -150,14 +152,14 @@ export function useJourney({
       box.removeEventListener("click", click);
       marked?.classList.remove("guideFocus");
     };
-  }, [idx, doc, guide, note?.line, note?.file]);
-  function explain(text, line, file = f?.path) {
+  }, [idx, doc, guide, note?.line, note?.file, note?.old]);
+  function explain(text, line, file = f?.path, old = false) {
     Expand(false);
     Dismiss(false);
     Right(true);
     H(false);
     Fold(false);
-    N({ text, line, file });
+    N({ text, line, file, old });
   }
   function command(v) {
     const list = relevant.length ? relevant : stories.map((s, i) => ({ s, i }));
@@ -210,6 +212,14 @@ export function useJourney({
     );
     if (el && (activeNote || here)) el.scrollIntoView({ block: "nearest" });
   }, [step, chosen, history, activeNote, here]);
+  function incoming(n) {
+    const names = story.steps.filter((t) => n.from.includes(t.order)).map((t) => t.label);
+    return names.length ? (
+      <div className="edge" title={names.join("、")}>
+        {names.join("、")} → {n.edge || "关联"}
+      </div>
+    ) : null;
+  }
   const floating = !!(
     point &&
     (here || activeNote) &&
@@ -293,12 +303,14 @@ export function useJourney({
                   </button>
                 </div>
                 {activeNote && <div className="spokenAnswer">{activeNote.text}</div>}
-                {here && (
+                {here && (!activeNote || activeNote.line === node.line) && (
                   <>
                     <div className="miniChain">
                       {story.steps.map((t, k) => (
                         <React.Fragment key={k}>
-                          {k > 0 && <div className="lineEdge" />}
+                          {k > 0 && t.from.includes(story.steps[k - 1].order) && (
+                            <div className="lineEdge" />
+                          )}
                           <button
                             aria-pressed={k === step}
                             onClick={() => go(chosen, k)}
@@ -312,14 +324,11 @@ export function useJourney({
                     <div className="closeFlow">
                       {story.steps.map(
                         (t, k) =>
-                          Math.abs(step - k) <= 1 && (
+                          (k === step ||
+                            node.from.includes(t.order) ||
+                            t.from.includes(node.order)) && (
                             <React.Fragment key={k}>
-                              {k > Math.max(0, step - 1) && (
-                                <div className="edge">
-                                  <ArrowDown />
-                                  {t.edge}
-                                </div>
-                              )}
+                              {incoming(t)}
                               <button aria-pressed={k === step} onClick={() => go(chosen, k)}>
                                 <span>{t.label}</span>
                                 <small>
@@ -380,12 +389,7 @@ export function useJourney({
                   <div className="causal">
                     {story.steps.map((n, i) => (
                       <React.Fragment key={i}>
-                        {i > 0 && (
-                          <div className="edge">
-                            <ArrowDown />
-                            {n.edge}
-                          </div>
-                        )}
+                        {incoming(n)}
                         <button onClick={() => go(chosen, i)} aria-pressed={i === step}>
                           <i />
                           <div>
@@ -434,5 +438,5 @@ export function useJourney({
       </button>,
       document.body,
     );
-  return { content, tip, history, H, explain, command, focus, point, node, story, here };
+  return { content, tip, onStep, history, H, explain, command, focus, point, node, story, here };
 }

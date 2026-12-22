@@ -1,38 +1,65 @@
+import { sceneOf, wire } from "./graph.mjs";
 import React, { useEffect, useMemo, useState } from "react";
 import { Workflow, ChevronDown, ChevronUp, ArrowRight, ArrowLeft } from "lucide-react";
-import { bindScenes, resolveSpeech, reference, trace } from "./timeline-model.mjs";
-export function useTimeline({ files, docs, idx, jump, Target, Right, journey, send, now }) {
+import { resolveSpeech, reference, trace } from "./timeline-model.mjs";
+export function useTimeline({ guide, files, docs, idx, jump, Target, Right, journey, send, now }) {
   const [mode, Mode] = useState("");
-  const [profiles, Profiles] = useState([]),
+  const [history, History] = useState([]),
     [selection, Select] = useState(null),
-    [opened, Open] = useState(false);
+    [opened, Open] = useState(true);
   useEffect(() => {
-    window.review
-      .timelines()
-      .then(Profiles)
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
+    History([]);
     Select(null);
-    Open(false);
+    Open(true);
+    Mode("");
   }, [now]);
-  const scenes = useMemo(() => bindScenes(profiles, files, docs), [profiles, files, docs]);
-  const scene = scenes.find((s) => s.title === selection?.title) || scenes[0];
-  const node = scene?.nodes.find((x) => x.id === selection?.id) || scene?.nodes[0];
+  const scenes = useMemo(
+    () => [...history, ...(guide?.stories || []).map((s, i) => sceneOf(s, "base" + i))],
+    [guide, history],
+  );
+  const scene =
+    scenes.find((s) => s.index === selection?.index) ||
+    scenes.find((s) => s.nodes.some((n) => n.i === idx)) ||
+    scenes[0];
+  const node =
+    scene?.nodes.find((x) => scene.index === selection?.index && x.id === selection.id) ||
+    (scene?.focus.i === idx ? scene.focus : scene?.nodes.find((x) => x.i === idx) || scene?.focus);
+  useEffect(() => {
+    journey.onStep.current = (i, n) => {
+      Mode("");
+      Select({ index: "base" + i, id: "n" + n.order });
+    };
+    return () => {
+      journey.onStep.current = null;
+    };
+  }, [journey.onStep]);
+  function update(result, answer) {
+    const next = sceneOf(result.stories[0], crypto.randomUUID());
+    next.follow = true;
+    next.dropped = result.dropped;
+    History((h) => [next, ...h.slice(0, 2)]);
+    choose(next, next.focus);
+    journey.explain(answer, next.focus.line, next.focus.file, next.focus.old);
+  }
   const choose = (s, x, direction = "") => {
     Mode(direction);
     Open(true);
-    Select({ title: s.title, id: x.id });
+    Select({ index: s.index, id: x.id });
     jump(x.i);
-    Target({ i: x.i, line: x.line });
+    Target({ i: x.i, line: x.line, old: x.old });
     Right(true);
-    journey.explain(x.detail, x.line, x.file);
+    journey.explain(x.detail, x.line, x.file, x.old);
   };
   useEffect(() => {
     if (!opened || !journey.point || !scene) return;
-    const near = scene.nodes.find((x) => x.i === idx && x.line === journey.point.line);
-    if (near && near.line !== node.line && journey.focus.current)
-      Select({ title: scene.title, id: near.id });
+    if (!journey.focus.current) return;
+    for (const s of [scene, ...scenes]) {
+      const near = s.nodes.find((x) => x.i === idx && x.line === journey.point.line);
+      if (near) {
+        if (near !== node) Select({ index: s.index, id: near.id });
+        return;
+      }
+    }
   }, [journey.point?.line, idx, opened, scene]);
   function command(raw, live) {
     if (!scenes.length) return;
@@ -46,15 +73,17 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
         m ? "已突出" + (m === "up" ? "上游" : "下游") + "依赖。" : "已恢复全部节点。",
       );
     }
-    if (/收起时序|关闭时序/.test(raw)) {
+    if (/收起时序|关闭时序|收起关系|关闭关系/.test(raw)) {
       Open(false);
-      return Promise.resolve("已收起时序图。");
+      return Promise.resolve("已收起关系图。");
     }
     const relative = opened && /上一个节点|下一个节点/.test(raw);
-    const hit = relative
-      ? { scene, n: scene.nodes[scene.nodes.indexOf(node) + (raw.includes("上一") ? -1 : 1)] }
-      : resolveSpeech(scenes, raw, scene);
-    if (!hit && opened && node.i === idx && /^(这里|这个节点|它|这一步|为什么|如果)/.test(raw))
+    const hit = /^(打开|显示|展开)(时序图|依赖图|关系图)[。]?$/.test(raw)
+      ? { scene, n: node }
+      : relative
+        ? { scene, n: scene.nodes[scene.nodes.indexOf(node) + (raw.includes("上一") ? -1 : 1)] }
+        : resolveSpeech(scenes, raw, scene);
+    if (!hit && opened && node.i === idx && /^(这个节点|它|这一步)/.test(raw))
       return ask(scene, node);
     if (!hit) return;
     return ask(hit.scene, hit.n);
@@ -65,15 +94,32 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
         n,
         /等谁|上游|汇合|等待怎么/.test(raw) ? "up" : /下游|谁在发布/.test(raw) ? "down" : "",
       );
-      if (!/怎|谁|为什|什么|如何|哪|能否|是否|吗|几|解释|讲讲|原因|如果|依赖于|[?？]/.test(raw))
+      if (!/画|怎|谁|为什|什么|如何|哪|能否|是否|吗|几|解释|讲讲|原因|如果|依赖于|[?？]/.test(raw))
         return n.detail;
-      const reply = await send(raw, [reference(s, n)], false, true, { scene: s, node: n });
+      const reply = await send(raw, [reference(s, n)], false, true, { scene: s, node: n }, live);
       if (!live() || !reply) return;
-      journey.explain(reply, n.line, n.file);
+      if (reply.spoken) return reply.spoken;
+      journey.explain(reply, n.line, n.file, n.old);
       return reply;
     }
   }
-  if (!scene) return { command };
+  useEffect(() => {
+    if (!opened || !scene) return;
+    document
+      .querySelector(".tracks [aria-pressed=true]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [opened, scene, node]);
+  if (!scene) return { command, update };
+  const short = (s, m) => {
+    let w = 0,
+      t = "";
+    for (const c of s) {
+      w += c.charCodeAt(0) > 255 ? 2 : 1;
+      if (w > m) return t + "…";
+      t += c;
+    }
+    return t;
+  };
   const rows = scene.rows,
     cols = 1 + Math.max(...scene.nodes.map((x) => x.col)),
     W = 126 + cols * 100,
@@ -82,6 +128,13 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
     y = (n) => 29 + n.row * 47;
   const pos = scene.nodes.indexOf(node);
   const path = trace(scene, node, mode);
+  const relations = scene.links
+    .filter(([a, b]) => a === node.id || b === node.id)
+    .map(([a, b, , edge]) => {
+      const other = scene.nodes.find((t) => t.id === (a === node.id ? b : a));
+      return (a === node.id ? "→ " : "← ") + other.label + (edge ? " (" + edge + ")" : "");
+    })
+    .join("   ");
   const focus = new Set([
     node.id,
     ...scene.links.filter(([a, b]) => a === node.id || b === node.id).flatMap(([a, b]) => [a, b]),
@@ -95,15 +148,17 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
           onClick={() => (opened ? Open(false) : choose(scene, node))}
         >
           <Workflow />
-          依赖时序{opened ? <ChevronUp /> : <ChevronDown />}
+          关系图{opened ? <ChevronUp /> : <ChevronDown />}
         </button>
         {scenes.map((s) => (
           <button
-            key={s.title}
+            key={s.index}
+            title={s.title}
             aria-pressed={opened && scene === s}
-            onClick={() => choose(s, s.nodes.at(-1))}
+            onClick={() => choose(s, s.focus)}
           >
-            {s.title}
+            {s.follow ? "追问 · " : ""}
+            {short(s.title, 16)}
           </button>
         ))}
         <span className="grow" />
@@ -120,7 +175,7 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
             ))}
           </div>
         )}
-        <small>静态推演</small>
+        <small>AI 推演{(scene.dropped || guide?.dropped) > 0 ? " · 已略过未匹配节点" : ""}</small>
       </div>
       {opened && (
         <>
@@ -158,7 +213,8 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
                     className="track"
                   />
                   <text x="13" y={y({ row: i }) + 4}>
-                    {r}
+                    <title>{r}</title>
+                    {short(r, 14)}
                   </text>
                   <line
                     x1="119"
@@ -169,66 +225,10 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
                   />
                 </g>
               ))}
-              {scene.links.map(([a, b, k = "seq"]) => {
+              {scene.links.map(([a, b, k = "seq", edge]) => {
                 const m = scene.nodes.find((t) => t.id === a),
                   n = scene.nodes.find((t) => t.id === b);
-                const same = m.col === n.col,
-                  dir = Math.sign(n.row - m.row);
-                const ax = x(m) + (same ? 0 : 39),
-                  ay = y(m) + (same ? dir * 14 : 0),
-                  bx = x(n) - (same ? 0 : 41),
-                  by = y(n) - (same ? dir * 16 : 0);
-                const d =
-                  k === "param"
-                    ? "M" +
-                      (x(m) + 39) +
-                      " " +
-                      ay +
-                      " H" +
-                      (x(m) + 46) +
-                      " V" +
-                      (by - 24) +
-                      " H" +
-                      (x(n) - 19) +
-                      " V" +
-                      (by - 16)
-                    : !same && Math.abs(n.row - m.row) > 1
-                      ? "M" +
-                        ax +
-                        " " +
-                        ay +
-                        " H" +
-                        (ax + 7) +
-                        " V" +
-                        (by - dir * 7) +
-                        " Q" +
-                        (ax + 7) +
-                        " " +
-                        by +
-                        " " +
-                        (ax + 14) +
-                        " " +
-                        by +
-                        " H" +
-                        bx
-                      : same || m.row === n.row
-                        ? "M" + ax + " " + ay + " L" + bx + " " + by
-                        : "M" +
-                          ax +
-                          " " +
-                          ay +
-                          " C" +
-                          (ax + 16) +
-                          " " +
-                          ay +
-                          " " +
-                          (bx - 16) +
-                          " " +
-                          by +
-                          " " +
-                          bx +
-                          " " +
-                          by;
+                const d = wire(m, n, x, y);
                 return (
                   <path
                     key={a + "-" + b}
@@ -236,7 +236,9 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
                     d={d}
                     markerEnd={"url(#tip-" + (k === "param" ? "config" : k) + ")"}
                     className={"wire " + k + (a === node.id || b === node.id ? " lit" : "")}
-                  />
+                  >
+                    <title>{m.label + " → " + n.label + " · " + edge}</title>
+                  </path>
                 );
               })}
               {scene.nodes.map((t) => (
@@ -244,6 +246,8 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
                   key={t.id}
                   opacity={path.has(t.id) ? 1 : 0.33}
                   data-node={t.id}
+                  data-file={t.file}
+                  data-side={t.old ? "a" : "b"}
                   role="button"
                   tabIndex={0}
                   aria-label={t.label + " L" + t.line}
@@ -257,17 +261,19 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
                     if (e.key === "Enter") choose(scene, t);
                   }}
                 >
-                  <title>{t.detail + " · " + t.file + ":" + t.line}</title>
+                  <title>{t.label + " · " + t.detail + " · " + t.file + ":" + t.line}</title>
                   <rect x="-39" y="-14" rx="7" width="78" height="28" />
                   <text textAnchor="middle" y="4">
-                    {t.label}
+                    {short(t.label, 12)}
                   </text>
                 </g>
               ))}
             </svg>
           </div>
           <div className="timeFoot">
-            <span>{scene.caption}</span>
+            <span title={scene.caption + " · " + relations}>
+              {scene.kind} · {relations || node.label}
+            </span>
             <span className="grow" />
             <button
               aria-label="上一节点"
@@ -277,7 +283,7 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
               <ArrowLeft />
             </button>
             <button onClick={() => choose(scene, node)}>
-              {node.label} · L{node.line}
+              {node.label} · {node.old ? "旧 " : ""}L{node.line}
             </button>
             <button
               aria-label="下一节点"
@@ -291,5 +297,5 @@ export function useTimeline({ files, docs, idx, jump, Target, Right, journey, se
       )}
     </div>
   );
-  return { panel, command, context: opened ? reference(scene, node) : null };
+  return { panel, command, update, context: opened ? reference(scene, node) : null };
 }

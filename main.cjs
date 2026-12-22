@@ -178,12 +178,6 @@ if (!app.requestSingleInstanceLock()) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(file, value);
   });
-  handle("timelines", () => {
-    const file = path.join(__dirname, "timelines.json");
-    if (!fs.existsSync(file) || fs.statSync(file).size > 500000) return [];
-    const scenes = JSON.parse(fs.readFileSync(file, "utf8"));
-    return Array.isArray(scenes) ? scenes : [];
-  });
   let speech;
   handle("voice", async (action, text) => {
     speech ??= require("./voice.cjs")(win, bg, profile);

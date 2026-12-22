@@ -1788,3 +1788,28 @@ aside.ai {
 .timing .wire.param {
   stroke-dasharray: 3 3;
 }
+
+.timeFoot > span:first-child {
+  white-space: pre;
+  overflow: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+.timeFoot button {
+  flex: none;
+}
+.miniChain {
+  gap: 3px;
+}
+.timeBar > button[title] {
+  max-width: 175px;
+  overflow: hidden;
+}
+
+.timeNode text {
+  font-size: 11.1px;
+}
+.timeNode:focus-visible rect {
+  stroke: var(--foreground);
+  stroke-width: 2px;
+}
