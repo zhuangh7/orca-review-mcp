@@ -1,0 +1,314 @@
+.ai.wideAnswer {
+  width: clamp(425px, 46vw, 920px);
+  max-width: calc(100% - 490px);
+}
+.messages {
+  container-type: inline-size;
+  scroll-padding-top: 48px;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.turn .answerWrap {
+  line-height: 1.65;
+  color: var(--foreground);
+  font-size: 13px;
+  margin: 10px 0;
+}
+.answerTools,
+.findAnswer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--background);
+  padding: 5px 0;
+  position: sticky;
+  top: -16px;
+  z-index: 4;
+  min-height: 39px;
+  border-bottom: 1px solid var(--rule);
+}
+.answerTools strong {
+  font-size: 13px;
+  color: var(--focus);
+  padding-right: 4px;
+}
+.answerTools small {
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.answerTools button,
+.findAnswer button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--dim);
+  padding: 5px;
+}
+.answerTools button:hover,
+.answerTools button[aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--sky);
+}
+.findAnswer {
+  top: 23px;
+  z-index: 3;
+  color: var(--dim);
+}
+.findAnswer input {
+  flex: 1;
+  min-width: 0;
+}
+.answerWarning {
+  color: var(--foreground);
+  padding: 6px;
+  background: var(--tint);
+  position: sticky;
+  top: 25px;
+  z-index: 2;
+}
+.answerBody [hidden] {
+  display: none !important;
+}
+.answerBody details {
+  margin-top: 12px;
+}
+.answerBody details details {
+  margin-left: 6px;
+}
+.answerBody summary {
+  font-weight: 650;
+  cursor: pointer;
+  padding: 8px 0;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.answerBody summary::marker {
+  color: var(--focus);
+  font-size: 11px;
+}
+.answerBody summary:hover {
+  color: var(--focus);
+}
+.answerBody :is(ul, ol) {
+  padding-left: 22px;
+  list-style: revert;
+}
+.answerBody li {
+  margin: 4px 0;
+}
+.answerBody p {
+  white-space: normal;
+  margin: 10px 0;
+}
+.answerBody blockquote {
+  margin: 10px 0;
+  border-left: 3px solid var(--focus);
+  padding: 2px 12px;
+  background: var(--tint);
+}
+.answerBody pre {
+  max-width: 100%;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 4;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  scrollbar-width: thin;
+}
+.answerBody code {
+  font:
+    12px/1.55 Consolas,
+    monospace;
+  padding: 2px 4px;
+}
+.answerBody pre code,
+.answerBody code:has(.sourceLink) {
+  padding: 0;
+  background: transparent;
+}
+.answerBody hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+}
+.answerBody .sourceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--blue);
+  background: var(--sky);
+  font:
+    12px/1.6 Consolas,
+    monospace;
+  padding: 1px 5px;
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  vertical-align: middle;
+  border-radius: 5px;
+  margin: 1px 0;
+}
+.answerBody .sourceLink svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.answerBody .sourceLink:hover,
+.answerBody .sourceLink[data-chosen] {
+  background: var(--focus);
+  color: var(--background);
+}
+.answerTable {
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin: 2px 0 16px;
+}
+.answerTable table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.answerTable :is(th, td) {
+  padding: 9px 10px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+  min-width: 100px;
+  overflow-wrap: normal;
+}
+.answerTable th {
+  font-weight: 600;
+  background: var(--chrome);
+  color: var(--dim);
+  white-space: nowrap;
+}
+.answerTable tbody tr:last-child td {
+  border-bottom: none;
+}
+.answerTable tbody tr:hover,
+.answerTable tbody tr:has([data-chosen]) {
+  background: var(--tint);
+}
+.answerTable td:first-child,
+.answerTable td:first-child code {
+  font-weight: 600;
+}
+.answerTable td code {
+  background: transparent;
+  padding: 0;
+}
+@container (max-width: 565px) {
+  .answerTable table,
+  .answerTable tbody {
+    display: block;
+  }
+  .answerTable thead {
+    position: absolute;
+    clip-path: inset(100%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .answerTable tbody tr {
+    display: flex;
+    align-items: baseline;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+    padding: 11px 13px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .answerTable tbody tr:last-child {
+    border-bottom: none;
+  }
+  .answerTable tbody td {
+    display: block;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: left !important;
+  }
+  .answerTable td:first-child {
+    width: 100%;
+  }
+  .answerTable td:first-child code {
+    font-size: 13px;
+    color: var(--foreground);
+  }
+  .answerTable td:not(:first-child) {
+    font-size: 12px;
+  }
+  .answerTable td:not(:first-child):before {
+    content: attr(data-label);
+    display: inline-block;
+    font-size: 11px;
+    color: var(--dim);
+    padding-right: 7px;
+  }
+  .answerTable td:nth-child(2):not(:has(.sourceLink)) {
+    width: 100%;
+    font-size: 13px;
+  }
+  .answerTable td:empty {
+    display: none;
+  }
+}
+
+.answerBody figure {
+  margin: 14px 0;
+  padding: 12px;
+  background: var(--chrome);
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+}
+.answerBody figcaption {
+  font-weight: 650;
+  color: var(--focus);
+  margin-bottom: 9px;
+}
+.answerBody figure :is(ol, ul) {
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.answerBody figure li {
+  padding: 4px 0 9px 28px;
+  position: relative;
+  counter-increment: step;
+}
+.answerBody figure li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 5px;
+  background: var(--tint);
+  color: var(--focus);
+  font:
+    600 11px/20px Consolas,
+    monospace;
+  text-align: center;
+  border-radius: 50%;
+  width: 20px;
+}
+.answerBody figure li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 28px;
+  bottom: -6px;
+  border-left: 1px dotted var(--focus);
+}
+.answerBody figure li > strong {
+  display: block;
+}
+.answerBody mark {
+  background: var(--tint);
+  color: var(--focus);
+}

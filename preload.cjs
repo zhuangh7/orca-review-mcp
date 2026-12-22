@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("review", {
   },
   ...Object.fromEntries(
     [
+      "lastAnswer",
       "voice",
       "repo",
       "branch",

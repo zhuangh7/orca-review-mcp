@@ -39,7 +39,13 @@ for (const i of [0, 1]) {
   }
   style += "}\n";
 }
-fs.writeFileSync(p.join(out, "ui.css"), style + fs.readFileSync("review/ui.css", "utf8"));
+fs.writeFileSync(
+  p.join(out, "ui.css"),
+  style +
+    fs.readFileSync("review/ui.css", "utf8") +
+    "\n" +
+    fs.readFileSync("review/answer.css", "utf8"),
+);
 es.buildSync({
   entryPoints: ["review/ui.jsx"],
   bundle: true,

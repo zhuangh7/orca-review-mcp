@@ -321,6 +321,37 @@ if (!app.requestSingleInstanceLock()) {
       return null;
     }
   });
+  handle("lastAnswer", async (now) => {
+    if (!linked?.desktop || scope?.now !== now) return null;
+    const dir = path.join(root, "DesktopReviews");
+    if (!fs.existsSync(dir)) return null;
+    const entries = fs
+      .readdirSync(dir)
+      .filter((n) => /^[0-9a-f]{32}\.json$/.test(n) && n !== linked.rid + ".json");
+    const recent = entries
+      .map((n) => {
+        const file = path.join(dir, n);
+        return { file, stat: fs.lstatSync(file) };
+      })
+      .filter((x) => x.stat.isFile() && x.stat.size < 5e6)
+      .sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
+    for (const { file } of recent) {
+      try {
+        const t = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (t.worktree !== linked.t.path || t.revision !== linked.revision) continue;
+        const x = t.turns.findLast(
+          (y) => y.file !== "补丁导览" && typeof y.answer === "string" && y.answer.trim(),
+        );
+        if (x)
+          return {
+            file: x.file,
+            answer: x.answer,
+            question: x.question.split("\n以审查者的问题和当前代码为准")[0],
+          };
+      } catch {}
+    }
+    return null;
+  });
   handle("branch", () => forkInfo);
   handle("finish", () => {
     if (linked && (!pending || pending.guide)) {
@@ -455,7 +486,7 @@ if (!app.requestSingleInstanceLock()) {
         if (code === 0 && answer) {
           if (!planning && linked?.desktop)
             try {
-              const dir = path.join(root, "DesktopReviews");
+              const dir = path.join(bg ? profile : root, "DesktopReviews");
               fs.mkdirSync(dir, { recursive: true });
               const file = path.join(dir, linked.rid + ".json"),
                 v = fs.existsSync(file)

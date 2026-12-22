@@ -1,10 +1,12 @@
-import { ground, follow, unpack } from "./graph.mjs";
+import { contract, decodeAnswer } from "./html-answer.mjs";
+import { ground, unpack } from "./graph.mjs";
 import { useTimeline } from "./timeline";
 import { useJourney } from "./journey";
 import { Voice, number } from "./voice";
 import React, { useState as state, useEffect as effect, useRef as ref, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import Markdown from "react-markdown";
+import { Answer } from "./answer";
+import { candidates } from "./answer.mjs";
 import { Button as B } from "../src/renderer/src/components/ui/button";
 import {
   GitPullRequest,
@@ -98,6 +100,8 @@ function App() {
       }),
     [ai],
   );
+  const [wide, Wide] = state(false),
+    [archive, Archive] = state(null);
   const gen = ref(0),
     version = ref(0),
     code = ref(),
@@ -144,7 +148,7 @@ function App() {
     }
   }
   const [destination, Dest] = state(null);
-  function move(file, line) {
+  function move(file, line, showTree = true) {
     const here = code.current,
       box = here?.getBoundingClientRect(),
       el =
@@ -155,7 +159,7 @@ function App() {
     ]);
     S("");
     Dest({ file, line });
-    loadRepo();
+    if (showTree) loadRepo();
   }
   function goBack() {
     if (!back.length) return;
@@ -269,6 +273,8 @@ function App() {
   async function open(t, r = "work", auto = false) {
     if (!t || lock.current) return;
     const g = ++gen.current;
+    Archive(null);
+    Wide(false);
     Right(false);
     Repo(false);
     Paths(null);
@@ -375,21 +381,65 @@ function App() {
     M(null);
   }, [idx, data]);
   effect(() => {
-    if (chatBox.current) chatBox.current.scrollTop = chatBox.current.scrollHeight;
+    const box = chatBox.current;
+    if (!box || !chat.length) return;
+    if (thinking) box.scrollTop = box.scrollHeight;
+    else if (box.lastElementChild)
+      box.scrollTop +=
+        box.lastElementChild.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
   }, [chat, thinking]);
-  const locations = (answer) => {
-    const out = [];
-    for (const m of answer.matchAll(/([\w.-]+\.[\w]+)(?:\s*[:：#]\s*L?|\s+L)(\d+)\b/g)) {
-      const i = files.findIndex((f) => base(f.path) === m[1]);
-      if (
-        i >= 0 &&
-        files.filter((f) => base(f.path) === m[1]).length === 1 &&
-        !out.some((x) => x.i === i && x.line === +m[2])
-      )
-        out.push({ i, line: +m[2] });
+  const resizePos = ref(null);
+  React.useLayoutEffect(() => {
+    if (resizePos.current != null)
+      code.current
+        ?.querySelector('[data-pos="' + resizePos.current + '"]')
+        ?.scrollIntoView({ block: "center", inline: "nearest" });
+    resizePos.current = null;
+  }, [wide]);
+  function resizeAnswer(next) {
+    const rect = code.current?.getBoundingClientRect();
+    const anchor =
+      rect &&
+      document.elementFromPoint(rect.left + 32, rect.top + rect.height / 2)?.closest(".line");
+    resizePos.current = anchor?.dataset.pos;
+    Wide(next);
+  }
+  async function visit(file, line) {
+    const stamp = gen.current;
+    let hits = candidates(
+      items.map((x) => x.path),
+      file,
+    );
+    if (!hits.length) {
+      listTask.current ??= api.repo(data.now, { op: "list" });
+      const list = await listTask.current;
+      if (stamp !== gen.current) return;
+      hits = candidates(list, file);
+      if (hits.length === 1) Paths(list);
     }
-    return out.slice(0, 10);
-  };
+    if (!hits.length) return "仓库中没有找到 " + file;
+    if (hits.length > 1) return "存在多个同名文件，请用完整路径定位。";
+    move(hits[0], line, false);
+  }
+  async function previousAnswer() {
+    const stamp = gen.current;
+    const row = await api.lastAnswer(data.now).catch(() => null);
+    if (gen.current !== stamp) return;
+    if (!row) {
+      Archive(false);
+      return;
+    }
+    const parsed = row.answer.trimStart().startsWith("<") ? {} : unpack(row.answer);
+    const answer = typeof parsed.answer === "string" ? parsed.answer : row.answer;
+    Archive({
+      ...row,
+      answer,
+      html: /^\s*<(?:article|p|section|h[1-6]|table|div)\b/i.test(answer),
+      archived: true,
+      ai: "Codex",
+      refs: [],
+    });
+  }
   const jump = (i) => {
     if (i < 0 || i >= items.length) return;
     if (code.current?.classList.contains("all")) positions.current[idx] = code.current.scrollTop;
@@ -453,7 +503,7 @@ function App() {
           .join("\n")
           .slice(0, 2000),
         x.question,
-        x.answer.slice(0, 2200),
+        (x.plain || x.answer).slice(0, 2200),
       ]);
     H((a) => [...a, row]);
     if (
@@ -516,9 +566,9 @@ function App() {
         f.plain && !all
           ? "仓库文件 · 实时工作树"
           : partial
-            ? "部分上下文 · 最多 " + ids.length + " / " + files.length + " 文件"
-            : ids.length + " 个文件的差异";
-      const redraw = !all && (spoken || /画|图示|调用链|依赖关系|时序图/.test(question));
+            ? "随问附带 " + ids.length + " 个文件"
+            : ids.length + " 个变更文件";
+      const redraw = !all;
       const intent =
         "以审查者的问题和当前代码为准，沿其思路回答，不制定大纲，不转移议题。优先查证与问题直接相关的调用者、原实现、判断条件和实际影响，区分必要条件和充分条件，静态推断与实测分开。";
       const mapping = files
@@ -544,27 +594,24 @@ function App() {
             : []),
         ],
         diff: snippets.join("\n").slice(0, 71000),
-        question: question + "\n" + intent + (redraw ? follow : ""),
+        question: question + "\n" + intent + contract,
       });
       Q(ai + " 正在审查");
       let answer = await api.ask(data.now, prompt, all && !partial, mode);
+      const parsed = decodeAnswer(answer);
       let updated = false;
-      if (redraw) {
-        const parsed = unpack(answer);
-        if (typeof parsed.answer === "string") answer = parsed.answer;
-        else if (answer.trim().startsWith("{")) answer = "未能解析图示，请重新提问。";
-        if (parsed.graph && live()) {
-          const result = await verify([parsed.graph]);
-          if (live() && result.stories.length) {
-            timeline.update(result, answer);
-            updated = true;
-          }
+      if (parsed.graph && live()) {
+        const result = await verify([parsed.graph]);
+        if (live() && result.stories.length) {
+          timeline.update(result, parsed.speech);
+          updated = true;
         }
-        if (parsed.graph && !updated && live()) answer += "（图中没有可核实的源码位置。）";
       }
-
-      H((a) => [...a.slice(0, -1), { ...row, answer, scope }]);
-      return updated && spoken ? { spoken: answer } : answer;
+      H((a) => [
+        ...a.slice(0, -1),
+        { ...row, answer, html: true, plain: parsed.plain, speech: parsed.speech, scope },
+      ]);
+      return updated && spoken ? { spoken: parsed.speech } : parsed.speech || parsed.plain;
     } catch (e) {
       H((a) => [...a.slice(0, -1), { ...row, fail: error(e) }]);
     } finally {
@@ -1027,7 +1074,7 @@ function App() {
           )}
         </Reader>
         {right && <Grip side="right" />}
-        <aside className="ai" hidden={!right}>
+        <aside className={wide ? "ai wideAnswer" : "ai"} hidden={!right}>
           <div className="bar">
             <MessagesSquare />
             <strong title={ai}>{ai}</strong>
@@ -1126,51 +1173,32 @@ function App() {
             enabled={!!(ready && f && doc && !doc.skip && !doc.fail)}
             scope={data.now}
             busy={!!thinking}
-            last={chat.findLast((x) => x.answer)?.answer}
+            last={chat.findLast((x) => x.answer)?.speech}
           />
           {right && journey.tip}
           <div className="messages" ref={chatBox}>
-            {!chat.length && (
+            {!chat.length && !archive && (
               <div className="intro">
                 <strong>从你关心的地方开始</strong>
                 <p>
                   选一段代码或点击某一行，按住空格说出你的问题。松开后，AI 会沿着这段代码查找依据。
                 </p>
+                {tree?.link?.desktop && (
+                  <B disabled={archive === false} onClick={previousAnswer}>
+                    {archive === false ? "没有同版本的历史回答" : "查看上次回答"}
+                    <ArrowRight />
+                  </B>
+                )}
               </div>
             )}
-            {chat.map((x, k) => (
+            {(archive ? [archive, ...chat] : chat).map((x, k) => (
               <div className="turn" key={k}>
                 <small>{base(x.file)}</small>
                 {x.refs.map((r, i) => (
                   <pre key={i}>{r.text.slice(0, 350)}</pre>
                 ))}
                 <div className="question">{x.question}</div>
-                {x.answer && (
-                  <>
-                    <strong>{x.ai || "Codex"}</strong>　<small>{x.scope}</small>
-                    <div className="locs">
-                      {locations(x.answer).map(({ i, line }) => (
-                        <B
-                          key={i + ":" + line}
-                          onClick={() => {
-                            S("");
-                            jump(i);
-                            Target({ i, line });
-                          }}
-                        >
-                          {base(files[i].path)}:{line}
-                          <ArrowRight />
-                        </B>
-                      ))}
-                    </div>
-                    <Markdown
-                      skipHtml
-                      components={{ a: ({ children }) => <span>{children}</span>, img: () => null }}
-                    >
-                      {x.answer}
-                    </Markdown>
-                  </>
-                )}
+                {x.answer && <Answer turn={x} visit={visit} wide={wide} setWide={resizeAnswer} />}
                 {x.fail && (
                   <p>
                     {x.fail}

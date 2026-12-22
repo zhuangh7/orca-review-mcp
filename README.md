@@ -16,6 +16,10 @@ A local Node relay opens an outbound SSH connection. A Python process on Linux a
 
 Opening a review does not keep the model in a polling loop. While preparing a fork, the server makes a bounded series of history reads to find a completed assistant response. User questions and review completion trigger messages. The fork can use `review_search` and `review_read`. The window waits for the Orca delivery receipt through `agent.wait` and retrieves the tagged reply from that exact fork. The legacy `review_reply` route remains available. Clients without an Orca structured session ID cannot use the automatic fork route.
 
+## Review answers
+
+The panel requests a concise HTML article for every question. Speech uses the introductory paragraph. Source references stay beside their evidence. Figures describe dependencies for the local diagram renderer, which checks nodes against source. The renderer reconstructs allowed elements and discards scripts, external media and model styles. Search or widen long answers from their toolbar. Desktop sessions can retrieve the last saved answer for the same worktree and revision selector, including older Markdown. Local changes may have moved the cited lines.
+
 ## Build on Windows
 
 This is a source distribution. Use a separate checkout of Orca **v1.4.314** and its Node and pnpm toolchain. It uses internal RPC contracts and renderer components from that tag. These commands run in PowerShell.
@@ -25,6 +29,7 @@ git clone --depth 1 --branch v1.4.314 https://github.com/stablyai/orca.git orca-
 Set-Location orca-build
 git clone https://github.com/zhuangh7/orca-review-mcp.git review
 pnpm install --frozen-lockfile
+pnpm add -Dw parse5@7.3.0
 node review/build.cjs
 node review/mcp-build.cjs
 node review/ui-build.cjs
