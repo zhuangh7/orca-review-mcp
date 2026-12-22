@@ -166,6 +166,8 @@ async function deliver(r, m) {
       '"。本轮请直接在当前对话输出最终回答，第一行必须严格写 [review:' +
       turn +
       "]，下一行开始正文。请勿调用 review_reply，勿探测工具或修改任何配置，答完结束。\n" +
+      fs.readFileSync(path.join(__dirname, "review-skill.md"), "utf8") +
+      "\n" +
       JSON.stringify({
         question: q.question,
         project: q.project,

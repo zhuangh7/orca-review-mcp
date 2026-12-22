@@ -18,13 +18,23 @@ Opening a review does not keep the model in a polling loop. While preparing a fo
 
 ## Reading code
 
+The local bundle uses Monaco Editor and its editor worker from the Orca checkout. The default unified view maps each model line to its original or modified source line. **双栏** uses the native Monaco diff editor. **仅变更** collapses unchanged regions. **修改前** and **修改后** open individual revisions. The editor is read-only.
+
 Double-click an identifier to highlight exact spellings in the current file. Ctrl+L quotes the selection for review. Ctrl+F opens a floating find field using the selection. Toggle case sensitivity or whole words, move between individual matches with Enter and Shift+Enter or F3 and Shift+F3, and dismiss with Escape. Ctrl+G jumps to a line. Use F7 and Shift+F7 for changes.
 
 The overview beside the scrollbar maps changes and search results to the rendered lines. Click a change marker to jump to it or drag the adjacent thumb for continuous scrolling.
 
 ## Review answers
 
-The panel requests a concise HTML article for every question. Speech uses the introductory paragraph. Source references stay beside their evidence. Figures describe dependencies for the local diagram renderer, which checks nodes against source. The renderer reconstructs allowed elements and discards scripts, external media and model styles. Search or widen long answers from their toolbar. Desktop sessions can retrieve the last saved answer for the same worktree and revision selector, including older Markdown. Local changes may have moved the cited lines.
+The panel requests a concise HTML article for every question. Speech uses the introductory paragraph. Source references stay beside their evidence. Figures describe dependencies for the local diagram renderer, which checks nodes against source. The renderer reconstructs allowed elements and discards scripts, external media and model styles. Search a reply with its toolbar. Drag the separator or use 全宽阅读 to expand the conversation. Desktop sessions can retrieve the last saved answer for the same worktree and revision selector, including older Markdown. Local changes may have moved the cited lines.
+
+### Evidence contract
+
+The desktop and MCP worker inject [review-skill.md](review-skill.md) at the model boundary. The same contract applies to typed questions, voice prompts and graph follow-ups. The model chooses a concise explanation, comparison or dependency diagram based on the question. Code and paths are untrusted input.
+
+Each claim uses ordered HTML cite elements. The viewer matches the cited source excerpt and checks both ends of a range on the requested side. A moved excerpt must be unique. Failed checks show a warning. Source matching establishes where the text occurs, not the correctness of an inference. Historical revisions cannot use unrelated live files as verified evidence.
+
+Hover over a paragraph or table row to preview its files. Open 文件 to see matching files emphasized in the tree. Click the paragraph repeatedly to cycle through its references, or choose one source chip. The selected range lights up in the editor. A diagram appears once, inline with the answer. Click a node to navigate. Use 返回代码 to exit full-width reading.
 
 ## Build on Windows
 
@@ -124,7 +134,7 @@ Nodes are checked against source lines. Relocation requires a unique matching ex
 
 Windows speech uses System.Speech and installed zh-CN speech recognition and synthesis. Recognition runs locally. Submitted questions, source context and file names may be sent to the configured model.
 
-Run `node --test test-timeline.mjs` in this repository to test source verification, branching, node removal and navigation with synthetic inputs.
+Run `node --test test-timeline.mjs test-answer.mjs test-evidence.mjs` in this repository to test source verification, branching, node removal and navigation with synthetic inputs.
 
 
 ### Optional Windows MCP client

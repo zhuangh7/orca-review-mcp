@@ -7,6 +7,7 @@ for (const f of [
   "voice.cjs",
   "voice.ps1",
   "repository.cjs",
+  "review-skill.md",
   "index.html",
   "preload.cjs",
   "main.cjs",
@@ -39,19 +40,45 @@ for (const i of [0, 1]) {
   }
   style += "}\n";
 }
-fs.writeFileSync(
-  p.join(out, "ui.css"),
-  style +
-    fs.readFileSync("review/ui.css", "utf8") +
-    "\n" +
-    fs.readFileSync("review/answer.css", "utf8"),
-);
-es.buildSync({
-  entryPoints: ["review/ui.jsx"],
+
+const base = "monaco-editor/esm/vs";
+const langs = base + "/basic-languages";
+const dir = p.dirname(require.resolve(langs + "/_.contribution.js"));
+const imports = fs
+  .readdirSync(dir)
+  .filter((k) => fs.existsSync(p.join(dir, k, k + ".contribution.js")))
+  .map((k) => "import '" + langs + "/" + k + "/" + k + ".contribution.js'")
+  .join("\n");
+const opts = {
   bundle: true,
   minify: true,
   platform: "browser",
-  alias: { "@": p.resolve("src/renderer/src") },
-  outfile: p.join(out, "ui.js"),
+  target: "chrome140",
   define: { "process.env.NODE_ENV": '"production"' },
+};
+es.buildSync({
+  ...opts,
+  entryPoints: [require.resolve(base + "/editor/editor.worker.js")],
+  outfile: p.join(out, "editor.worker.js"),
 });
+es.buildSync({
+  ...opts,
+  stdin: { contents: imports + "\nimport './review/ui.jsx'", resolveDir: process.cwd() },
+  alias: { "@": p.resolve("src/renderer/src") },
+  loader: { ".ttf": "file" },
+  assetNames: "[name]-[hash]",
+  outfile: p.join(out, "app.js"),
+});
+const panel = fs.readFileSync("review/ui.css", "utf8");
+const globalTokens = fs.readFileSync("review/theme.css", "utf8");
+fs.writeFileSync(
+  p.join(out, "ui.css"),
+  style +
+    globalTokens +
+    "\n@scope (html) to (.monacoHost > *) {\n" +
+    panel +
+    "\n" +
+    fs.readFileSync("review/answer.css", "utf8") +
+    "\n}\n" +
+    fs.readFileSync("review/monaco.css", "utf8"),
+);

@@ -44,6 +44,7 @@ export function Explorer({ items, active, query, jump, seen }) {
   const leaf = (x) => (
     <button
       className="leaf"
+      data-source-path={x.path}
       key={x.path}
       aria-current={x.path === active?.path}
       title={x.path}
@@ -198,35 +199,4 @@ export function Relations({ result, move, close, back }) {
       ))}
     </div>
   );
-}
-export function pointAt(event) {
-  const selection = window.getSelection();
-  let range;
-  if (event) {
-    const el = event.target.closest(".line code");
-    if (!el) return null;
-    range = document.caretRangeFromPoint(event.clientX, event.clientY);
-    if (!range || !el.contains(range.startContainer)) return null;
-  } else {
-    if (!selection?.rangeCount || selection.isCollapsed) return null;
-    range = selection.getRangeAt(0);
-  }
-  const node = range.startContainer;
-  const el = (node.nodeType === 3 ? node.parentElement : node)?.closest(".line code");
-  if (!el) return null;
-  const before = document.createRange();
-  before.selectNodeContents(el);
-  before.setEnd(node, range.startOffset);
-  const text = el.textContent;
-  let pos = before.toString().length;
-  if (!event) pos += selection.toString().match(/^\s*/)[0].length;
-  const prefix = text.slice(0, pos).match(/[a-zA-Z_0-9]*$/)[0];
-  const symbol = prefix + text.slice(pos).match(/^[a-zA-Z_0-9]*/)[0];
-  if (!/^[a-zA-Z_]\w*$/.test(symbol)) return null;
-  return {
-    symbol,
-    line: Number(el.parentNode.dataset.b) || 0,
-    column: pos - prefix.length,
-    text: text.replace(/\r$/, ""),
-  };
 }

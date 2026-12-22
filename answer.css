@@ -1,7 +1,3 @@
-.ai.wideAnswer {
-  width: clamp(425px, 46vw, 920px);
-  max-width: calc(100% - 490px);
-}
 .messages {
   container-type: inline-size;
   scroll-padding-top: 48px;
@@ -311,4 +307,211 @@
 .answerBody mark {
   background: var(--tint);
   color: var(--focus);
+}
+.layout {
+  position: relative;
+}
+.layout > .ai {
+  width: clamp(320px, var(--right, 41vw), calc(100% - 300px));
+  flex: none;
+  max-width: none;
+}
+.layout:has(> aside:first-child:not(.ai)) > .ai {
+  max-width: calc(100% - 550px);
+}
+.layout.readingAnswer > .ai.wideAnswer {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+}
+.ai.wideAnswer :is(.messages, .composer) {
+  padding-inline: 4vw;
+}
+.layout .ai .answerWrap {
+  font-size: 14px;
+  line-height: 1.75;
+}
+.layout .wideAnswer .answerWrap {
+  font-size: 16px;
+}
+.ai .wideControl {
+  font-weight: 500;
+  color: var(--blue);
+  background: var(--tint);
+  padding-inline: 12px;
+}
+.sessionTools {
+  padding: 0 12px;
+  color: var(--dim);
+  border-bottom: 1px solid var(--rule);
+}
+.sessionTools summary {
+  font-size: 12px;
+  cursor: pointer;
+  padding: 5px 0;
+}
+.sessionTools .routing {
+  flex-wrap: wrap;
+}
+.ai .timing {
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  padding: 8px;
+  margin: 14px 0;
+  background: var(--editor);
+}
+.ai .timeBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ai .tracks {
+  max-height: none;
+  overflow-x: auto;
+}
+.ai .timeFoot {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+}
+.ai .nodeDetail {
+  font-size: 13px;
+  padding: 8px 10px;
+  background: var(--chrome);
+  border-radius: 6px;
+}
+.ai .timeBar strong {
+  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai .savedDiagram {
+  color: var(--blue);
+  background: var(--tint);
+}
+.ai .claim {
+  cursor: pointer;
+  transition:
+    background-color 0.16s,
+    box-shadow 0.16s;
+  border-radius: 4px;
+}
+.ai .claim:is(:hover, :focus-visible) {
+  background: var(--tint);
+  box-shadow: -3px 0 var(--blue);
+}
+.ai .sourceLink {
+  margin: 0 3px;
+}
+.ai .noSource::after,
+.ai .unverified {
+  font-size: 11px;
+  color: var(--dim);
+  margin-left: 6px;
+}
+.ai .noSource::after {
+  content: "未附源码";
+}
+[data-source-path] {
+  transition:
+    opacity 0.2s,
+    background-color 0.2s;
+}
+[data-evidence="dim"] {
+  opacity: 0.32;
+}
+[data-evidence="hit"] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--blue);
+}
+.filePreview {
+  position: fixed;
+  z-index: 13;
+  left: 16px;
+  bottom: 44px;
+  background: var(--editor);
+  color: var(--blue);
+  box-shadow: 0 5px 20px #0f20342b;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--blue);
+  padding: 8px 14px;
+  pointer-events: none;
+  border-radius: 6px;
+  font:
+    13px/1.7 Consolas,
+    monospace;
+  max-width: 45vw;
+  overflow-wrap: anywhere;
+  animation: claimIn 0.17s ease-out;
+}
+@keyframes claimIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+svg.citationWire {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 15;
+  pointer-events: none;
+  overflow: visible;
+  fill: var(--blue);
+}
+.citationWire path {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  animation: linkTrace 0.42s ease-out;
+}
+@keyframes linkTrace {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .citationWire path,
+  .filePreview {
+    animation: none;
+  }
+}
+
+.ai .noSource[data-status="unknown"]::after {
+  content: "证据不足";
+}
+.ai .claim:focus-visible {
+  outline: 1px solid var(--blue);
+}
+.ai .sourceLink[data-chosen] {
+  color: var(--background);
+  background: var(--focus);
+}
+
+.ai .timeFoot > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai .timeFoot button:not([aria-label]) {
+  max-width: 60%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.ai .tracks svg text {
+  font-size: 13px;
+}
+.layout .grip {
+  width: 7px;
 }

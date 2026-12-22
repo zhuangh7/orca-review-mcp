@@ -1,0 +1,32 @@
+html {
+  --blue: #245bb8;
+  --sky: #eaf2ff;
+  --dim: #586982;
+  --green: #11784d;
+  --red: #b83c47;
+  --chrome: #f5f7fa;
+  --editor: #fff;
+  --rule: #dfe5ed;
+  --ink: #202c3d;
+  --edge: #bac9de;
+}
+html.dark {
+  --blue: #96beff;
+  --sky: #223752;
+  --dim: #9eafca;
+  --green: #6ad9a5;
+  --red: #ff939b;
+  --chrome: #171c24;
+  --editor: #1b212b;
+  --rule: #323c4a;
+  --ink: #e2e9f4;
+  --edge: #495a71;
+}
+:root {
+  --focus: #17665e;
+  --tint: color-mix(in srgb, var(--focus) 8%, var(--background));
+  --fine: color-mix(in srgb, var(--focus) 21%, var(--rule));
+}
+.dark {
+  --focus: #60d4b7;
+}

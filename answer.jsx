@@ -2,19 +2,13 @@ import { decodeAnswer } from "./html-answer.mjs";
 import React, { useState, useRef, useLayoutEffect, useMemo } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import {
-  ArrowUpRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  Search,
-  Copy,
-  Check,
-  Maximize2,
-  Minimize2,
-  X,
-} from "lucide-react";
+import { ArrowUpRight, ChevronsDownUp, ChevronsUpDown, Search, Copy, Check, X } from "lucide-react";
 import { structureAnswer } from "./answer.mjs";
-export function Answer({ turn, visit, wide, setWide }) {
+const Diagram = React.createContext(null);
+function InlineDiagram() {
+  return React.useContext(Diagram);
+}
+export function Answer({ turn, visit, diagram, preview }) {
   const [query, Query] = useState(""),
     [filter, Filter] = useState(false),
     [copied, Copied] = useState(false),
@@ -24,6 +18,7 @@ export function Answer({ turn, visit, wide, setWide }) {
   const box = useRef(),
     action = useRef();
   action.current = visit;
+  const hasDiagram = !!diagram;
   const body = useMemo(() => {
     function Source({ node, children }) {
       const attrs = node.properties,
@@ -31,14 +26,22 @@ export function Answer({ turn, visit, wide, setWide }) {
         line = +attrs["data-line"];
       return (
         <button
+          data-file={file}
+          data-line={line}
+          data-end={attrs["data-end"] || line}
+          data-old={attrs["data-old"] || "false"}
           className="sourceLink"
           type="button"
-          title={"打开 " + file + ":" + line}
+          title={"打开 " + file + ":" + line + (attrs.excerpt ? "\n" + attrs.excerpt : "")}
           onClick={async (e) => {
             const target = e.currentTarget;
             Msg("");
             try {
-              const result = await action.current(file, line);
+              const result = await action.current(file, line, {
+                old: target.dataset.old === "true",
+                end: Number(target.dataset.end),
+                target,
+              });
               if (result) {
                 Msg(result);
                 return;
@@ -59,11 +62,39 @@ export function Answer({ turn, visit, wide, setWide }) {
       const render = (n, k) => {
         if (n.type === "text") return n.value;
         const kids = n.children.map(render);
-        if (n.tagName === "review-ref")
+        if (n.tagName === "figure" && hasDiagram) return <InlineDiagram key={k} />;
+        if (n.tagName === "review-evidence") {
+          const v = turn.evidence?.[n.properties.id];
+          if (!v)
+            return (
+              <small key={k} className="unverified">
+                未核实
+              </small>
+            );
+          const attrs = {
+            excerpt: v.excerpt,
+            "data-file": v.file,
+            "data-line": v.line,
+            "data-end": v.end,
+            "data-old": String(v.old),
+          };
           return (
+            <Source key={k} node={{ properties: attrs }}>
+              {v.old ? "旧 " : ""}
+              {v.file.split("/").pop()}:{v.line}
+              {v.end !== v.line ? "–" + v.end : ""}
+            </Source>
+          );
+        }
+        if (n.tagName === "review-ref")
+          return turn.archived ? (
             <Source key={k} node={n}>
               {kids}
             </Source>
+          ) : (
+            <span key={k} className="unverified" title="缺少源码锚点">
+              {kids} · 未核实
+            </span>
           );
         if (n.tagName === "table")
           return (
@@ -99,7 +130,7 @@ export function Answer({ turn, visit, wide, setWide }) {
         {turn.answer}
       </Markdown>
     );
-  }, [turn.answer, turn.html]);
+  }, [turn.answer, turn.html, hasDiagram, turn.evidence]);
   useLayoutEffect(() => {
     const root = box.current,
       q = query.trim().toLocaleLowerCase();
@@ -123,6 +154,75 @@ export function Answer({ turn, visit, wide, setWide }) {
     }
     Match(q ? count : null);
   }, [query, body]);
+  useLayoutEffect(() => {
+    const root = box.current,
+      disposers = [];
+    for (const el of root.querySelectorAll("p,li,tr,blockquote")) {
+      if (el.closest(".timing")) continue;
+      const links = [...el.querySelectorAll(".sourceLink")].filter(
+        (n) => n.closest("p,li,tr,blockquote") === el,
+      );
+      if (!links.length) {
+        if (
+          turn.html &&
+          !turn.archived &&
+          !el.closest("figure,thead") &&
+          !el.querySelector(".unverified,.sourceLink") &&
+          el.textContent.trim()
+        )
+          el.classList.add("noSource");
+        continue;
+      }
+      const unique = links.filter(
+        (l, i) =>
+          links.findIndex(
+            (x) =>
+              x.title === l.title &&
+              x.dataset.old === l.dataset.old &&
+              x.dataset.end === l.dataset.end,
+          ) === i,
+      );
+      let cursor = 0;
+      el.classList.add("claim");
+      el.tabIndex = 0;
+      el.title = unique.length > 1 ? "点击循环查看 " + unique.length + " 处证据" : "点击定位证据";
+      const enter = () => preview(unique.map((l) => l.dataset.file));
+      const leave = () => preview([]);
+      const click = (e) => {
+        const button = e.target.closest("button");
+        if (button) {
+          const i = unique.indexOf(button);
+          if (i >= 0) cursor = (i + 1) % unique.length;
+          return;
+        }
+        if (
+          (!getSelection()?.isCollapsed && el.contains(getSelection()?.anchorNode)) ||
+          e.target.closest("summary")
+        )
+          return;
+        unique[cursor].click();
+      };
+      const key = (e) => {
+        if (e.target === el && e.key === "Enter") {
+          e.preventDefault();
+          unique[cursor].click();
+        }
+      };
+      for (const [name, fn] of Object.entries({
+        mouseenter: enter,
+        mouseleave: leave,
+        click,
+        keydown: key,
+      })) {
+        el.addEventListener(name, fn);
+        disposers.push(() => el.removeEventListener(name, fn));
+      }
+    }
+    return () => {
+      disposers.forEach((f) => f());
+      preview([]);
+    };
+  }, [body, preview]);
   function toggle() {
     const items = [...box.current.querySelectorAll("details")];
     const close = items.some((n) => n.open);
@@ -155,9 +255,6 @@ export function Answer({ turn, visit, wide, setWide }) {
             {fold ? <ChevronsUpDown /> : <ChevronsDownUp />}
           </button>
         )}
-        <button title={wide ? "还原侧栏" : "展开阅读"} onClick={() => setWide(!wide)}>
-          {wide ? <Minimize2 /> : <Maximize2 />}
-        </button>
         <button
           title={turn.html ? "复制回答源码" : "复制 Markdown"}
           onClick={async () => {
@@ -196,7 +293,7 @@ export function Answer({ turn, visit, wide, setWide }) {
       )}
       {match === 0 && <p>没有匹配的内容</p>}
       <div ref={box} className="answerBody">
-        {body}
+        <Diagram.Provider value={diagram}>{body}</Diagram.Provider>
       </div>
     </div>
   );

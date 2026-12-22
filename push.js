@@ -37,7 +37,8 @@ export function usePush({ enabled, busy, stop, start, show, scope }) {
         e.metaKey ||
         e.shiftKey ||
         e.isComposing ||
-        e.target.closest?.("input,textarea,select,[contenteditable=true]")
+        (e.target.closest?.("input,textarea,select,[contenteditable=true]") &&
+          !e.target.closest?.(".monacoHost .inputarea,.monacoHost .native-edit-context"))
       )
         return;
       e.preventDefault();

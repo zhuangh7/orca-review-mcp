@@ -11,8 +11,17 @@ module.exports = function repository(root) {
     for (const q of queue.splice(0)) q.reject(Error("仓库连接中断，请重试"));
   }
   function start() {
+    // Windows OpenSSH exits 255 without ProgramData in filtered MCP environments.
+    const env = { ...process.env };
+    if (!env.ProgramData)
+      env.ProgramData = require("path").join(process.env.SystemDrive || "C:", "/ProgramData");
     const proc = (child = cp.spawn(
-      "ssh.exe",
+      require("path").join(
+        process.env.SystemRoot || "C:/Windows",
+        "System32",
+        "OpenSSH",
+        "ssh.exe",
+      ),
       [
         "-C",
         "-T",
@@ -24,12 +33,12 @@ module.exports = function repository(root) {
         "ConnectTimeout=10",
         ...require("./settings.cjs").remote("navigate"),
       ],
-      { windowsHide: true, stdio: "pipe" },
+      { env, windowsHide: true, stdio: "pipe" },
     ));
     proc.on("error", () => {
       if (proc === child) stop();
     });
-    proc.on("exit", () => {
+    proc.on("close", () => {
       if (proc === child) stop();
     });
     proc.stdin.on("error", () => {});

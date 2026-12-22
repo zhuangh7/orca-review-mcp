@@ -1,4 +1,6 @@
-import { contract, decodeAnswer } from "./html-answer.mjs";
+import { checkEvidence } from "./evidence.mjs";
+import { useEvidence } from "./evidence-view";
+import { decodeAnswer } from "./html-answer.mjs";
 import { ground, unpack } from "./graph.mjs";
 import { useTimeline } from "./timeline";
 import { useJourney } from "./journey";
@@ -33,9 +35,9 @@ import {
   CheckCheck,
   FolderGit2,
 } from "lucide-react";
-import { Explorer, Relations, pointAt } from "./explorer";
+import { Explorer, Relations } from "./explorer";
 import { Reader, Tree, Grip } from "./reader";
-import { quote, context } from "./diff";
+import { context } from "./diff";
 const api = window.review,
   base = (x) => x.split("/").pop(),
   error = (e) => e.message.split("Error: ").at(-1);
@@ -69,10 +71,10 @@ function App() {
     [menu, M] = state(null),
     [dark, Bg] = state(localStorage.theme === "dark"),
     [wrap, Wrap] = state(true),
-    [left, Left] = state(true),
+    [left, Left] = state(false),
     [query, S] = state(""),
     [seen, K] = state([]),
-    [right, Right] = state(false),
+    [right, setRight] = state(false),
     positions = ref({});
   const [target, Target] = state(null),
     [miss, Miss] = state(false),
@@ -100,6 +102,11 @@ function App() {
       }),
     [ai],
   );
+  function Right(open) {
+    if (open) Left(false);
+    else Wide(false);
+    setRight(open);
+  }
   const [wide, Wide] = state(false),
     [archive, Archive] = state(null);
   const gen = ref(0),
@@ -148,17 +155,13 @@ function App() {
     }
   }
   const [destination, Dest] = state(null);
-  function move(file, line, showTree = true) {
-    const here = code.current,
-      box = here?.getBoundingClientRect(),
-      el =
-        box && document.elementFromPoint(box.left + 18, box.top + box.height / 2)?.closest(".line");
-    Back((b) => [
-      ...b.slice(-39),
-      { file: f.path, line: Number(el?.dataset.b || el?.dataset.a || 1) },
-    ]);
+  const evidence = useEvidence(code, f, files, right, wide);
+  function move(file, line, showTree = true, link) {
+    Wide(false);
+    const here = code.current?.center();
+    Back((b) => [...b.slice(-39), { file: f.path, line: here?.line || 1, old: here?.old }]);
     S("");
-    Dest({ file, line });
+    Dest({ file, line, link, old: link?.old });
     if (showTree) loadRepo();
   }
   function goBack() {
@@ -173,7 +176,7 @@ function App() {
     if (i < 0 && !paths) return;
     if (i >= 0) {
       jump(i);
-      Target({ i, line: destination.line });
+      Target({ i, line: destination.line, old: destination.old, link: destination.link });
     } else Miss(true);
     Dest(null);
   }, [destination, items]);
@@ -181,6 +184,7 @@ function App() {
     if (!point || !f) return;
     const { symbol, line, column, text } = point;
     const id = ++seq.current;
+    Right(false);
     Left(true);
     M(null);
     Rel({ symbol, tab, id, loading: true });
@@ -388,28 +392,19 @@ function App() {
       box.scrollTop +=
         box.lastElementChild.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
   }, [chat, thinking]);
-  const resizePos = ref(null);
-  React.useLayoutEffect(() => {
-    if (resizePos.current != null)
-      code.current
-        ?.querySelector('[data-pos="' + resizePos.current + '"]')
-        ?.scrollIntoView({ block: "center", inline: "nearest" });
-    resizePos.current = null;
-  }, [wide]);
   function resizeAnswer(next) {
-    const rect = code.current?.getBoundingClientRect();
-    const anchor =
-      rect &&
-      document.elementFromPoint(rect.left + 32, rect.top + rect.height / 2)?.closest(".line");
-    resizePos.current = anchor?.dataset.pos;
     Wide(next);
   }
-  async function visit(file, line) {
+  async function visit(file, line, link) {
     const stamp = gen.current;
     let hits = candidates(
       items.map((x) => x.path),
       file,
     );
+    if (link?.old) {
+      const renamed = files.find((x) => x.oldPath === file);
+      if (renamed) hits = [renamed.path];
+    }
     if (!hits.length) {
       listTask.current ??= api.repo(data.now, { op: "list" });
       const list = await listTask.current;
@@ -419,7 +414,21 @@ function App() {
     }
     if (!hits.length) return "仓库中没有找到 " + file;
     if (hits.length > 1) return "存在多个同名文件，请用完整路径定位。";
-    move(hits[0], line, false);
+    move(hits[0], line, false, link);
+  }
+  async function validateAnswer(parsed) {
+    const epoch = gen.current;
+    return checkEvidence(parsed.citations, async (path) => {
+      if (epoch !== gen.current) return null;
+      const changed = files.findIndex((x) => x.path === path || x.oldPath === path);
+      if (changed >= 0) return get(changed);
+      if (rev !== "work") return null;
+      listTask.current ??= api.repo(data.now, { op: "list" });
+      const list = await listTask.current;
+      if (epoch !== gen.current || !list.includes(path)) return null;
+      const after = await api.repo(data.now, { op: "read", file: path });
+      return { before: after, after };
+    });
   }
   async function previousAnswer() {
     const stamp = gen.current;
@@ -431,8 +440,11 @@ function App() {
     }
     const parsed = row.answer.trimStart().startsWith("<") ? {} : unpack(row.answer);
     const answer = typeof parsed.answer === "string" ? parsed.answer : row.answer;
+    const evidence = await validateAnswer(decodeAnswer(answer));
+    if (stamp !== gen.current) return;
     Archive({
       ...row,
+      evidence,
       answer,
       html: /^\s*<(?:article|p|section|h[1-6]|table|div)\b/i.test(answer),
       archived: true,
@@ -442,7 +454,7 @@ function App() {
   }
   const jump = (i) => {
     if (i < 0 || i >= items.length) return;
-    if (code.current?.classList.contains("all")) positions.current[idx] = code.current.scrollTop;
+    if (code.current) positions.current[idx] = code.current.center();
     Miss(false);
     I(i);
     get(i);
@@ -569,8 +581,7 @@ function App() {
             ? "随问附带 " + ids.length + " 个文件"
             : ids.length + " 个变更文件";
       const redraw = !all;
-      const intent =
-        "以审查者的问题和当前代码为准，沿其思路回答，不制定大纲，不转移议题。优先查证与问题直接相关的调用者、原实现、判断条件和实际影响，区分必要条件和充分条件，静态推断与实测分开。";
+
       const mapping = files
         .map((x, i) => "@" + i + " " + x.path)
         .join("\n")
@@ -594,16 +605,17 @@ function App() {
             : []),
         ],
         diff: snippets.join("\n").slice(0, 71000),
-        question: question + "\n" + intent + contract,
+        question,
       });
       Q(ai + " 正在审查");
       let answer = await api.ask(data.now, prompt, all && !partial, mode);
       const parsed = decodeAnswer(answer);
+      row.evidence = await validateAnswer(parsed);
       let updated = false;
       if (parsed.graph && live()) {
         const result = await verify([parsed.graph]);
         if (live() && result.stories.length) {
-          timeline.update(result, parsed.speech);
+          row.diagram = timeline.update(result, parsed.speech);
           updated = true;
         }
       }
@@ -622,9 +634,16 @@ function App() {
   }
   effect(() => {
     const key = (e) => {
+      if (
+        e.target.closest(".monacoHost") &&
+        !e.target.closest(".inputarea,.native-edit-context") &&
+        e.target.closest("input,textarea")
+      )
+        return;
       if (e.key === "F12") {
+        e.stopPropagation();
         e.preventDefault();
-        inspect(pointAt(), e.shiftKey ? "in" : "def");
+        inspect(code.current?.pointAt(), e.shiftKey ? "in" : "def");
         return;
       }
       if (e.altKey && e.key === "ArrowLeft") {
@@ -633,37 +652,52 @@ function App() {
         return;
       }
       if (e.key === "Escape") {
+        if (wide && !e.target.closest("input,textarea")) {
+          Wide(false);
+          return;
+        }
         M(null);
         if (document.activeElement === input.current) code.current?.focus();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l" && !e.target.closest(".ai")) {
+        e.stopPropagation();
         e.preventDefault();
-        cite(quote(code.current, f));
+        cite(code.current?.quote());
         return;
       }
-      if (e.target.closest("input,textarea,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest(".monacoHost .find-widget,.monacoHost .quick-input-widget")) return;
+      if (
+        e.target.closest("input:not(.inputarea),textarea:not(.inputarea),select") ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey
+      )
+        return;
+      if (["j", "k", "v"].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
       if (e.key === "j") jump(idx + 1);
       if (e.key === "k") jump(idx - 1);
       if (e.key === "v") mark();
-      if (e.key === "/" && left) {
+      if (e.key === "/") {
         e.preventDefault();
-        filter.current?.focus();
+        Right(false);
+        Left(true);
+        setTimeout(() => filter.current?.focus(), 0);
       }
     };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
+    return () => document.removeEventListener("keydown", key, true);
   });
-  const onMenu = (e) => {
-    const q = quote(code.current, f),
-      symbol = q?.length ? pointAt() : pointAt(e);
-    e.preventDefault();
+  const onMenu = ({ q, symbol, clientX, clientY }) => {
     if (q || symbol)
       M({
         q,
         symbol,
-        x: Math.min(e.clientX, innerWidth - 235),
-        y: Math.min(e.clientY, innerHeight - 220),
+        x: Math.min(clientX, innerWidth - 235),
+        y: Math.min(clientY, innerHeight - 220),
       });
   };
   async function voiceCommand(raw, live) {
@@ -681,7 +715,7 @@ function App() {
       graphFocus &&
       graphFocus.file === f.path &&
       /^(?:请|帮我)?画出/.test(v) &&
-      !quote(code.current, f)?.length &&
+      !code.current?.quote()?.length &&
       !quotes.length &&
       !journey.focus.current
     ) {
@@ -689,12 +723,10 @@ function App() {
       return result?.spoken || result;
     }
     const sequence =
-      !quote(code.current, f)?.length && !quotes.length && timeline.command(raw, live);
+      !code.current?.quote()?.length && !quotes.length && timeline.command(raw, live);
     if (sequence) return sequence;
     if (v === "第一处变更") {
-      const l = code.current?.querySelector(".insert");
-      if (l) l.scrollIntoView({ block: "center" });
-      else throw Error("当前视图没有新增行");
+      if (!code.current?.go(0)) throw Error("当前视图没有变更");
       return;
     }
     if (/^(返回|返回上一处|回去)$/.test(v)) {
@@ -702,7 +734,7 @@ function App() {
       return;
     }
     if (/^[上下]一(处变更|个改动|段|个变更)$/.test(v)) {
-      code.current.dispatchEvent(
+      code.current.container.dispatchEvent(
         new KeyboardEvent("keydown", { key: "F7", shiftKey: v[0] === "上", bubbles: true }),
       );
       return;
@@ -724,9 +756,9 @@ function App() {
       Target({ i: idx, line: n });
       return;
     }
-    const selected = quote(code.current, f);
-    if (/^(查看定义|查看调用关系|跳到定义)$/.test(v) && pointAt()) {
-      await inspect(pointAt(), v.includes("调用") ? "in" : "def");
+    const selected = code.current?.quote();
+    if (/^(查看定义|查看调用关系|跳到定义)$/.test(v) && code.current?.pointAt()) {
+      await inspect(code.current?.pointAt(), v.includes("调用") ? "in" : "def");
       return;
     }
     const named = v.match(/^(?:我们)?(?:先看|看看|打开|切到|跳到)(.+?)(?:这个)?文件$/);
@@ -778,22 +810,9 @@ function App() {
         return;
       }
     }
-    const region = code.current?.getBoundingClientRect();
-    const visible = region
-      ? [...code.current.querySelectorAll(".line")].filter((el) => {
-          const r = el.getBoundingClientRect();
-          return r.bottom > region.top && r.top < region.bottom;
-        })
-      : [];
-    const primary =
-      journey.focus.current ||
-      visible.find((x) => x.classList.contains("guideFocus")) ||
-      visible[Math.floor(visible.length / 2)];
-    const center = primary;
-    const n = Number(
-        selected?.[0]?.start || quotes[0]?.start || center?.dataset.b || center?.dataset.a || 1,
-      ),
-      side = center && !center.dataset.b ? "old" : "new";
+    const center = code.current?.manual || journey.point || code.current?.center();
+    const n = Number(selected?.[0]?.start || quotes[0]?.start || center?.line || 1),
+      side = selected?.[0]?.side || quotes[0]?.side || (center?.old ? "old" : "new");
     const lines = (side === "old" ? doc.before : doc.after).split("\n"),
       start = Math.max(1, n - 10),
       end = Math.min(lines.length, n + 10);
@@ -849,7 +868,16 @@ function App() {
     return answer.replace(/^定位[：:].*$/m, "");
   }
   const journey = useJourney({ f, idx, doc, code, Right, now: data.now });
-  const timeline = useTimeline({ idx, jump, Target, Right, journey, send, now: data.now });
+  const timeline = useTimeline({
+    idx,
+    jump,
+    Target,
+    Right,
+    journey,
+    send,
+    now: data.now,
+    returnToCode: () => Wide(false),
+  });
   const refresh = () => {
     if (!tree || lock.current) return;
     if (tree.link) return open(tree, rev);
@@ -882,6 +910,7 @@ function App() {
         if (!e.target.closest(".menu")) M(null);
       }}
     >
+      {evidence.overlay}
       <header>
         <strong>
           <GitPullRequest />
@@ -936,13 +965,7 @@ function App() {
           {dark ? <Sun /> : <Moon />}
         </B>
       </header>
-      <div
-        onClick={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.target.closest(".line code")) inspect(pointAt(e));
-        }}
-        className="layout"
-        onScrollCapture={() => M(null)}
-      >
+      <div className={wide ? "layout readingAnswer" : "layout"} onScrollCapture={() => M(null)}>
         {left && (
           <aside>
             <div className="bar">
@@ -1033,6 +1056,7 @@ function App() {
             code,
             jump,
             onMenu,
+            inspect,
             mark,
             seen: seen.includes(idx),
             wrap,
@@ -1048,7 +1072,6 @@ function App() {
           }}
           top={
             <>
-              {timeline.panel}
               {miss && <small>未找到引用行，请核对版本。</small>}
               {warn && <small>{warn}</small>}
             </>
@@ -1092,80 +1115,94 @@ function App() {
                       : "未登录"}
             </small>
             <span className="grow" />
-            <B
-              className="primary"
-              disabled={!ready || !f || !!thinking}
-              onClick={() => send(askAll, [], true)}
+            <button
+              className="wideControl"
+              title={wide ? "返回代码" : "全宽阅读"}
+              aria-pressed={wide}
+              onClick={() => resizeAnswer(!wide)}
             >
-              {files.length > 24 ? "审查 24 个文件" : "审查整组"}
-              <ArrowRight />
-            </B>
+              {wide ? "返回代码" : "全宽阅读"}
+            </button>
+            <button title="收起对话" onClick={() => Right(false)}>
+              <X />
+            </button>
           </div>
-          <div className="routing">
-            <select
-              aria-label="回答会话"
-              value={mode}
-              disabled={!!thinking}
-              onChange={(e) => {
-                const m = e.target.value;
-                if (m === "new") previous.current = chat;
-                Mode(m);
-                H(m === "new" ? [] : previous.current);
-                api.route().then((ok) => A(m === "new" || (tree?.link ? ok : true)));
-                V("");
-                U([]);
-              }}
-            >
-              <option value="caller">
-                {tree?.link && !tree.link.desktop
-                  ? tree.link.legacy
-                    ? "旧版 · 原会话"
-                    : "专用 Review 分支"
-                  : "本机 Codex"}
-              </option>
-              <option value="new">单独的 agy 新会话</option>
-            </select>
-            {tree?.link ? (
-              <>
-                {tree.link.desktop ? (
-                  <small>本机只读</small>
-                ) : tree.link.legacy ? (
-                  <small>新版需重载 MCP</small>
-                ) : (
+          <details className="sessionTools">
+            <summary>会话与审查选项</summary>
+            <div className="routing">
+              <B
+                className="reviewAll"
+                disabled={!ready || !f || !!thinking}
+                onClick={() => send(askAll, [], true)}
+              >
+                {files.length > 24 ? "审查 24 个文件" : "审查整组"}
+                <ArrowRight />
+              </B>
+              <select
+                aria-label="回答会话"
+                value={mode}
+                disabled={!!thinking}
+                onChange={(e) => {
+                  const m = e.target.value;
+                  if (m === "new") previous.current = chat;
+                  Mode(m);
+                  H(m === "new" ? [] : previous.current);
+                  api.route().then((ok) => A(m === "new" || (tree?.link ? ok : true)));
+                  V("");
+                  U([]);
+                }}
+              >
+                <option value="caller">
+                  {tree?.link && !tree.link.desktop
+                    ? tree.link.legacy
+                      ? "旧版 · 原会话"
+                      : "专用 Review 分支"
+                    : "本机 Codex"}
+                </option>
+                <option value="new">单独的 agy 新会话</option>
+              </select>
+              {tree?.link ? (
+                <>
+                  {tree.link.desktop ? (
+                    <small>本机只读</small>
+                  ) : tree.link.legacy ? (
+                    <small>新版需重载 MCP</small>
+                  ) : (
+                    <button
+                      disabled={!fork?.child}
+                      title={fork?.failure || fork?.child || "主会话本轮完成后自动分叉"}
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(fork.child);
+                        Copied(true);
+                        setTimeout(() => Copied(false), 1500);
+                      }}
+                    >
+                      {fork?.failure
+                        ? "分叉失败"
+                        : fork?.child
+                          ? copied
+                            ? "已复制"
+                            : fork.child.slice(0, 8) + " ⧉"
+                          : "准备分支…"}
+                    </button>
+                  )}
                   <button
-                    disabled={!fork?.child}
-                    title={fork?.failure || fork?.child || "主会话本轮完成后自动分叉"}
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(fork.child);
-                      Copied(true);
-                      setTimeout(() => Copied(false), 1500);
-                    }}
+                    title={
+                      tree.link.desktop
+                        ? "结束本次本机审查"
+                        : "关闭窗口，把分支 ID 和审查摘录交回主会话"
+                    }
+                    disabled={!!thinking}
+                    onClick={() => api.finish()}
                   >
-                    {fork?.failure
-                      ? "分叉失败"
-                      : fork?.child
-                        ? copied
-                          ? "已复制"
-                          : fork.child.slice(0, 8) + " ⧉"
-                        : "准备分支…"}
+                    结束审查
                   </button>
-                )}
-                <button
-                  title={
-                    tree.link.desktop
-                      ? "结束本次本机审查"
-                      : "关闭窗口，把分支 ID 和审查摘录交回主会话"
-                  }
-                  disabled={!!thinking}
-                  onClick={() => api.finish()}
-                >
-                  结束审查
-                </button>
-              </>
-            ) : (
-              <small>remote · 只读检索</small>
-            )}
-          </div>
+                </>
+              ) : (
+                <small>remote · 只读检索</small>
+              )}
+            </div>
+          </details>
           <Voice
             run={voiceCommand}
             show={() => Right(true)}
@@ -1175,7 +1212,6 @@ function App() {
             busy={!!thinking}
             last={chat.findLast((x) => x.answer)?.speech}
           />
-          {right && journey.tip}
           <div className="messages" ref={chatBox}>
             {!chat.length && !archive && (
               <div className="intro">
@@ -1198,7 +1234,14 @@ function App() {
                   <pre key={i}>{r.text.slice(0, 350)}</pre>
                 ))}
                 <div className="question">{x.question}</div>
-                {x.answer && <Answer turn={x} visit={visit} wide={wide} setWide={resizeAnswer} />}
+                {x.answer && (
+                  <Answer
+                    turn={x}
+                    preview={evidence.preview}
+                    visit={visit}
+                    diagram={x.diagram && timeline.forTurn?.(x.diagram)}
+                  />
+                )}
                 {x.fail && (
                   <p>
                     {x.fail}

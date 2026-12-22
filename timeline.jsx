@@ -2,7 +2,7 @@ import { sceneOf, wire } from "./graph.mjs";
 import React, { useEffect, useState } from "react";
 import { Workflow, ChevronDown, ChevronUp, ArrowRight, ArrowLeft } from "lucide-react";
 import { resolveSpeech, reference, trace } from "./timeline-model.mjs";
-export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
+export function useTimeline({ idx, jump, Target, Right, journey, send, now, returnToCode }) {
   const [mode, Mode] = useState("");
   const [history, History] = useState([]),
     [selection, Select] = useState(null),
@@ -32,8 +32,10 @@ export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
       Open(false);
     } else choose(next, next.focus);
     journey.explain(answer, next.focus.line, next.focus.file, next.focus.old);
+    return next.nodes.length > 1 ? next.index : null;
   }
   const choose = (s, x, direction = "") => {
+    returnToCode();
     Mode(direction);
     Open(true);
     Select({ index: s.index, id: x.id });
@@ -45,7 +47,7 @@ export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
   useEffect(() => {
     if (!opened || !journey.point || !scene) return;
     if (!journey.focus.current) return;
-    for (const s of [scene, ...scenes]) {
+    for (const s of [scene]) {
       const near = s.nodes.find((x) => x.i === idx && x.line === journey.point.line);
       if (near) {
         if (near !== node) Select({ index: s.index, id: near.id });
@@ -97,9 +99,13 @@ export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
   }
   useEffect(() => {
     if (!opened || !scene) return;
-    document
-      .querySelector(".tracks [aria-pressed=true]")
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const tracks = document.querySelector(".tracks");
+    const item = tracks?.querySelector("[aria-pressed=true]");
+    if (item) {
+      const t = tracks.getBoundingClientRect(),
+        r = item.getBoundingClientRect();
+      if (r.right > t.right || r.left < t.left) tracks.scrollLeft += r.left - t.left - t.width / 2;
+    }
   }, [opened, scene, node]);
   if (!scene) return { command, update };
   const short = (s, m) => {
@@ -142,17 +148,7 @@ export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
           <Workflow />
           关系图{opened ? <ChevronUp /> : <ChevronDown />}
         </button>
-        {scenes.map((s) => (
-          <button
-            key={s.index}
-            title={s.title}
-            aria-pressed={opened && scene === s}
-            onClick={() => choose(s, s.focus)}
-          >
-            {s.follow ? "追问 · " : ""}
-            {short(s.title, 16)}
-          </button>
-        ))}
+        <strong title={scene.title}>{short(scene.title, 26)}</strong>
         <span className="grow" />
         {opened && (
           <div className="traceMode">
@@ -175,7 +171,7 @@ export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
             <svg
               viewBox={"0 0 " + W + " " + H}
               width="100%"
-              style={{ minWidth: W * 0.84, maxHeight: H * 1.16 }}
+              style={{ minWidth: Math.min(460, W * 0.82), maxHeight: H * 1.16 }}
               role="group"
               aria-label={scene.caption}
             >
@@ -262,10 +258,9 @@ export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
               ))}
             </svg>
           </div>
+          <div className="nodeDetail">{node.detail}</div>
           <div className="timeFoot">
-            <span title={scene.caption + " · " + relations}>
-              {scene.kind} · {relations || node.label}
-            </span>
+            <span title={scene.caption + " · " + relations}>{node.file.split("/").at(-1)}</span>
             <span className="grow" />
             <button
               aria-label="上一节点"
@@ -289,5 +284,16 @@ export function useTimeline({ idx, jump, Target, Right, journey, send, now }) {
       )}
     </div>
   );
-  return { panel, command, update, context: opened ? reference(scene, node) : null };
+  function forTurn(id) {
+    const s = scenes.find((x) => x.index === id);
+    if (!s) return null;
+    if (s === scene) return panel;
+    return (
+      <button className="savedDiagram" onClick={() => choose(s, s.focus)}>
+        <Workflow />
+        {s.title}
+      </button>
+    );
+  }
+  return { forTurn, command, update, context: opened ? reference(scene, node) : null };
 }

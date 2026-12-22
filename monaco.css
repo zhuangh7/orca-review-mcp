@@ -1,0 +1,61 @@
+.reading {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+.monacoHost {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.monacoHost .monaco-editor .find-widget {
+  left: 10px !important;
+  right: auto !important;
+  max-width: calc(100% - 28px);
+}
+.monacoHost .reviewAdd {
+  background: rgba(21, 155, 100, 0.105);
+}
+.monacoHost .reviewRemove {
+  background: rgba(222, 65, 79, 0.12);
+}
+.monacoHost .reviewPlus,
+.monacoHost .reviewMinus {
+  border-left: 3px solid #22a473;
+  color: #15945d;
+  text-align: center;
+}
+.monacoHost .reviewMinus {
+  border-color: #d14e55;
+  color: #d14e55;
+}
+.monacoHost .reviewPlus::before {
+  content: "+";
+}
+.monacoHost .reviewMinus::before {
+  content: "−";
+}
+.goLine {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 12px;
+  display: flex;
+  padding: 7px;
+  background: var(--editor);
+  box-shadow: 0 3px 15px #15254835;
+}
+.goLine input {
+  border: 1px solid var(--blue);
+  padding: 5px 8px;
+}
+.reading > .center {
+  flex: 1;
+}
+
+.monacoHost .evidenceLine {
+  background: rgba(65, 139, 255, 0.24);
+  box-shadow:
+    inset 3px 0 #478cff,
+    inset -3px 0 #478cff;
+}
